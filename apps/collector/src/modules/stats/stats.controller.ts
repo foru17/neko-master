@@ -703,6 +703,41 @@ const statsController: FastifyPluginAsync = async (fastify: FastifyInstance): Pr
     );
   });
 
+  // Get per-device traffic trend aggregated by time buckets for chart display
+  fastify.get('/devices/trend', async (request, reply) => {
+    const backendId = getBackendId(request, service);
+    const timeRange = getTimeRange(request, reply, fastify.authService.isShowcaseMode());
+
+    if (timeRange === null) {
+      return;
+    }
+
+    if (backendId === null) {
+      return reply.status(404).send({ error: 'No backend specified or active' });
+    }
+
+    const query = request.query as Record<string, string | undefined>;
+    const { sourceIP, minutes = '30', bucketMinutes = '1', tzOffsetMinutes } = query;
+    if (!sourceIP) {
+      return reply.status(400).send({ error: 'sourceIP parameter is required' });
+    }
+
+    const windowMinutes = service.parseLimit(minutes, 30, 60 * 24 * 7);
+    const bucket = service.parseLimit(bucketMinutes, 1, 24 * 60);
+    const parsedOffset = typeof tzOffsetMinutes === 'string' ? Number(tzOffsetMinutes) : 0;
+    const timezoneOffset = Number.isFinite(parsedOffset)
+      ? Math.max(-840, Math.min(840, Math.trunc(parsedOffset)))
+      : 0;
+    return await service.getDeviceTrafficTrendAggregatedWithRouting(
+      backendId,
+      sourceIP,
+      timeRange,
+      windowMinutes,
+      bucket,
+      timezoneOffset,
+    );
+  });
+
   // Get hourly statistics for a specific backend
   fastify.get('/hourly', async (request, reply) => {
     const backendId = getBackendId(request, service);

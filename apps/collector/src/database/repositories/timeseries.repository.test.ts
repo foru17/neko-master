@@ -87,3 +87,77 @@ describe('TimeseriesRepository daily trend buckets', () => {
     expect(JSON.stringify(queryTrend(bucketMinutes, -210))).toBe(JSON.stringify(withoutOffset));
   });
 });
+
+describe('TimeseriesRepository device traffic trend', () => {
+  let db: StatsDatabase;
+  let cleanup: () => void;
+  let backendId: number;
+
+  beforeEach(() => {
+    ({ db, cleanup } = createTestDatabase());
+    backendId = createTestBackend(db);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  function writeDeviceTraffic(
+    timeKey: string,
+    sourceIP: string,
+    upload: number,
+    download: number,
+    targetBackendId = backendId,
+  ): void {
+    db.batchUpdateTrafficStats(targetBackendId, [{
+      domain: 'example.com',
+      ip: '1.2.3.4',
+      chain: 'DIRECT',
+      chains: ['DIRECT'],
+      rule: 'Match',
+      rulePayload: '',
+      sourceIP,
+      upload,
+      download,
+      timestampMs: Date.parse(`${timeKey}Z`),
+    }]);
+  }
+
+  function minuteKeyNearNow(offsetMinutes: number): string {
+    const d = new Date(Date.now() + offsetMinutes * 60 * 1000);
+    return `${d.toISOString().slice(0, 16)}:00`;
+  }
+
+  it('aggregates minute buckets per source IP and isolates other devices/backends', () => {
+    const m1 = minuteKeyNearNow(-10);
+    const m2 = minuteKeyNearNow(-9);
+
+    writeDeviceTraffic(m1, '10.0.0.1', 1, 2);
+    writeDeviceTraffic(m1, '10.0.0.1', 3, 4);
+    writeDeviceTraffic(m2, '10.0.0.2', 10, 20);
+    const otherBackendId = createTestBackend(db, 'other-backend');
+    writeDeviceTraffic(m1, '10.0.0.1', 100, 200, otherBackendId);
+
+    const result = db.repos.timeseries.getDeviceTrafficTrendAggregated(
+      backendId, '10.0.0.1', 1440, 1, `${m1}Z`, `${m2}Z`,
+    );
+
+    expect(result).toEqual([{ time: m1, upload: 4, download: 6 }]);
+  });
+
+  it('returns empty for an unknown source IP and buckets daily sums correctly', () => {
+    writeDeviceTraffic('2026-10-08T20:00:00', '10.0.0.1', 10, 20);
+    writeDeviceTraffic('2026-10-08T21:00:00', '10.0.0.1', 1, 2);
+    writeDeviceTraffic('2026-10-08T20:00:00', '10.0.0.9', 100, 200);
+
+    const result = db.repos.timeseries.getDeviceTrafficTrendAggregated(
+      backendId, '10.0.0.1', 4320, 1440, '2026-10-08T00:00:00Z', '2026-10-09T00:00:00Z', 0,
+    );
+    const empty = db.repos.timeseries.getDeviceTrafficTrendAggregated(
+      backendId, '10.0.0.7', 4320, 1440, '2026-10-08T00:00:00Z', '2026-10-09T00:00:00Z', 0,
+    );
+
+    expect(result).toEqual([{ time: '2026-10-08T00:00:00', upload: 11, download: 22 }]);
+    expect(empty).toEqual([]);
+  });
+});

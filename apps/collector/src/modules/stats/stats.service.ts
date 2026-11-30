@@ -1547,6 +1547,88 @@ export class StatsService {
   }
 
   /**
+   * Get per-device (source IP) traffic trend, bucketed by time.
+   * The realtime store keeps backend-wide minute deltas only, so this reads
+   * flushed fact rows and does not merge in-memory deltas.
+   */
+  private getDeviceTrafficTrendAggregatedBase(
+    backendId: number,
+    sourceIP: string,
+    timeRange: TimeRange,
+    minutes: number,
+    bucketMinutes: number,
+    tzOffsetMinutes: number,
+  ): TrafficTrendPoint[] {
+    if (!sourceIP) return [];
+    if (bucketMinutes >= 1440 && tzOffsetMinutes !== 0) {
+      // The legacy DB facade cache has no timezone dimension.
+      return this.db.repos.timeseries.getDeviceTrafficTrendAggregated(
+        backendId, sourceIP, minutes, bucketMinutes, timeRange.start, timeRange.end, tzOffsetMinutes,
+      );
+    }
+    return this.db.getDeviceTrafficTrendAggregated(
+      backendId, sourceIP, minutes, bucketMinutes, timeRange.start, timeRange.end,
+    );
+  }
+
+  getDeviceTrafficTrendAggregated(
+    backendId: number,
+    sourceIP: string,
+    timeRange: TimeRange,
+    minutes: number,
+    bucketMinutes: number,
+    tzOffsetMinutes = 0,
+  ): TrafficTrendPoint[] {
+    if (!sourceIP) return [];
+    return this.getDeviceTrafficTrendAggregatedBase(
+      backendId, sourceIP, timeRange, minutes, bucketMinutes, tzOffsetMinutes,
+    );
+  }
+
+  async getDeviceTrafficTrendAggregatedWithRouting(
+    backendId: number,
+    sourceIP: string,
+    timeRange: TimeRange,
+    minutes: number,
+    bucketMinutes: number,
+    tzOffsetMinutes = 0,
+  ): Promise<TrafficTrendPoint[]> {
+    if (!sourceIP) return [];
+    const queryRange = this.resolveQueryRange(timeRange, Math.max(1, minutes));
+    const shouldUseCH =
+      !!queryRange &&
+      this.clickHouseReader.shouldUseForRange(queryRange.start, queryRange.end);
+
+    const chBase =
+      shouldUseCH && queryRange
+        ? await this.clickHouseReader.getDeviceTrafficTrendAggregated(
+            backendId,
+            sourceIP,
+            bucketMinutes,
+            queryRange.start,
+            queryRange.end,
+            tzOffsetMinutes,
+          )
+        : null;
+    const base =
+      chBase ||
+      this.getDeviceTrafficTrendAggregatedBase(
+        backendId,
+        sourceIP,
+        timeRange,
+        minutes,
+        bucketMinutes,
+        tzOffsetMinutes,
+      );
+    if (!chBase) {
+      this.failIfStrictFallback('devices.trend');
+    }
+    this.recordRoute('devices.trend', chBase ? 'clickhouse' : 'sqlite');
+
+    return base;
+  }
+
+  /**
    * Get recent connections for a specific backend
    */
   getRecentConnections(backendId: number, limit: number): any[] {
