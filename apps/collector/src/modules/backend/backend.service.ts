@@ -466,11 +466,13 @@ export class BackendService {
   private async deleteClickHouseBackendRows(
     config: ClickHouseConfig,
     backendId: number,
+    upToMinute?: string,
   ): Promise<void> {
+    const minuteFilter = upToMinute ? ` AND minute <= toDateTime('${upToMinute}')` : '';
     for (const table of this.getClickHouseBaseTables()) {
       await runClickHouseQuery(
         config,
-        `ALTER TABLE ${config.database}.${table} DELETE WHERE backend_id = ${backendId} SETTINGS mutations_sync = 2`,
+        `ALTER TABLE ${config.database}.${table} DELETE WHERE backend_id = ${backendId}${minuteFilter} SETTINGS mutations_sync = 2`,
       );
     }
   }
@@ -478,15 +480,18 @@ export class BackendService {
   private scheduleClickHouseBackendDeleteRetry(
     config: ClickHouseConfig,
     backendId: number,
+    clearedAtMinute: string,
   ): void {
     // Buffer tables flush asynchronously (max_time defaults to 60s).
     // Run one delayed cleanup pass to remove late-flushed rows for this backend.
+    // Only rows up to the minute of the clear are removed: collection resumes
+    // right away, and traffic recorded after the clear must survive this pass.
     const delayMs = Math.max(
       30_000,
       Number.parseInt(process.env.CH_BACKEND_CLEAR_RETRY_DELAY_MS || '70000', 10) || 70_000,
     );
     const timer = setTimeout(() => {
-      void this.deleteClickHouseBackendRows(config, backendId)
+      void this.deleteClickHouseBackendRows(config, backendId, clearedAtMinute)
         .then(() => {
           console.info(
             `[BackendService] Completed delayed ClickHouse cleanup for backend ${backendId}`,
@@ -510,10 +515,12 @@ export class BackendService {
       return;
     }
 
+    // Same "YYYY-MM-DD HH:MM:00" UTC form the writer stores in `minute`.
+    const clearedAtMinute = `${new Date().toISOString().slice(0, 16).replace('T', ' ')}:00`;
     try {
       // Do not drop global buffer tables here: that can lose writes for other backends.
       await this.deleteClickHouseBackendRows(config, backendId);
-      this.scheduleClickHouseBackendDeleteRetry(config, backendId);
+      this.scheduleClickHouseBackendDeleteRetry(config, backendId, clearedAtMinute);
       console.info(`[BackendService] Cleared ClickHouse stats for backend ${backendId}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

@@ -118,3 +118,49 @@ describe('BackendService backend URL validation', () => {
     fetchSpy.mockRestore();
   });
 });
+
+describe('BackendService ClickHouse clear', () => {
+  let db: StatsDatabase;
+  let cleanup: () => void;
+  let backendId: number;
+  let service: BackendService;
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T12:34:56.000Z'));
+    vi.stubEnv('CH_ENABLED', '1');
+    vi.stubEnv('CH_DATABASE', 'neko_master');
+    vi.stubEnv('CH_BACKEND_CLEAR_RETRY_DELAY_MS', '30000');
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => new Response(''));
+    ({ db, cleanup } = createTestDatabase());
+    backendId = createTestBackend(db);
+    service = new BackendService(db, new RealtimeStore(), new AuthService(db));
+  });
+
+  afterEach(() => {
+    service.stopHealthChecks();
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  const sentQueries = () => fetchMock.mock.calls.map((call) => new URL(String(call[0])).searchParams.get('query') ?? '');
+
+  it('limits the delayed pass to rows up to the minute of the clear', async () => {
+    await service.clearBackendData(backendId);
+    const immediate = sentQueries().filter((q) => q.includes('DELETE WHERE'));
+    expect(immediate.length).toBe(4);
+    expect(immediate.every((q) => !q.includes('minute <='))).toBe(true);
+
+    fetchMock.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    const delayed = sentQueries().filter((q) => q.includes('DELETE WHERE'));
+    expect(delayed.length).toBe(4);
+    expect(delayed.every((q) => q.includes(`backend_id = ${backendId} AND minute <= toDateTime('2026-12-04 12:34:00')`))).toBe(true);
+  });
+});
