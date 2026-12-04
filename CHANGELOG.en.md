@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.5] - 2026-12-04
+
+This release fixes the data-correctness and security issues confirmed in a deep code review (Gemini 4 Neon review, verified item by item with codex), and adds a Japanese README. Thanks to @eltociear.
+
+### Added
+
+- **Japanese README** (PR [#107], thanks @eltociear)
+
+### Fixed
+
+- **Showcase sites (`SHOWCASE_SITE_MODE`) exposed full history over WebSocket** 🔒
+  - HTTP routes only return the last 24 hours, but WebSocket subscriptions accepted any range and an open range counted from the year 2000. WebSocket queries now use the same 24-hour window
+- **Open WebSocket connections kept receiving data after access control was enabled or the token changed** 🔒: connections whose token no longer verifies are now closed
+- **About 70 seconds after clearing a backend, data collected since the clear was deleted as well (ClickHouse)** 🐛
+  - The delayed cleanup pass now only removes rows up to the moment of the clear
+- **Clearing or deleting a backend while an agent batch was being written could write old data back or wipe new data** 🐛
+- **Trend speed 6-60x too high for short ranges older than 7 days** 🐛
+  - Since 1.4.4 such ranges read hourly rows, but the chart still divided by the requested 1-10 minute bucket. The API now reports the bucket it used (optional `bucketMinutes` on trend points) and both the chart and the realtime merge use it
+- **Surge requests that stay in the recent list for more than 5 minutes after finishing were counted twice** 🐛
+- **ClickHouse queries dropped the first minute when the start had seconds** (a range within one minute read nothing)
+- **Database page under-reported ClickHouse rows and size**: only the legacy `traffic_minute` table was counted
+- Backend URLs no longer accept a query string (`?`) or fragment (`#`): API paths are appended to the URL, so either could send requests elsewhere. "Test connection" now runs the same check. Saved backends are unaffected; the check applies when a backend is created or edited
+- Copying the agent quick-add command showed a raw message key
+- On shutdown the backend management loop could restart collectors before the database closed
+
+### Agent (released as `agent-v1.4.10`)
+
+- **When the gateway reused a connection ID, the new connection kept the old one's domain, device and rule** 🐛: the connection start time now tells them apart, and a reused ID is treated as a new connection
+- **`nekoagent restart-all` / `upgrade` leaked configuration into the next instance** 🔒: with several instances, optional settings of one instance (gateway token, TLS, agent ID) could carry over to the next instance that did not set them. Each instance now loads its configuration in its own subshell
+
+### Other
+
+- Added `THIRD_PARTY_NOTICES.md` with attribution for the world map data (world-atlas / Natural Earth)
+
+[#107]: https://github.com/foru17/neko-master/pull/107
+
 ## [1.4.4] - 2026-11-11
 
 This release merges three community PRs and fixes two statistics bugs: double counting after a gateway outage, and older short ranges showing zero. Thanks to @seth-shi, @glwlg and @axel36rus.
