@@ -133,14 +133,17 @@ async function resolveClickHouseStorageStats(
 
   try {
     const database = chConfig.database.replace(/'/g, "''");
+    // Rows: traffic_detail is the finest-grained current table (traffic_agg holds
+    // the same traffic rolled up); traffic_minute is the legacy table and
+    // may still hold history. Size covers every traffic table.
     const [rowsText, trafficBytesText, countryBytesText] = await Promise.all([
       runClickHouseTextQuery(
         chConfig,
-        `SELECT toUInt64(COALESCE(sum(rows), 0)) FROM system.parts WHERE active = 1 AND database = '${database}' AND table = 'traffic_minute'`,
+        `SELECT toUInt64(COALESCE(sum(rows), 0)) FROM system.parts WHERE active = 1 AND database = '${database}' AND table IN ('traffic_detail', 'traffic_minute')`,
       ),
       runClickHouseTextQuery(
         chConfig,
-        `SELECT toUInt64(COALESCE(sum(bytes_on_disk), 0)) FROM system.parts WHERE active = 1 AND database = '${database}' AND table = 'traffic_minute'`,
+        `SELECT toUInt64(COALESCE(sum(bytes_on_disk), 0)) FROM system.parts WHERE active = 1 AND database = '${database}' AND table IN ('traffic_agg', 'traffic_detail', 'traffic_minute')`,
       ),
       runClickHouseTextQuery(
         chConfig,
