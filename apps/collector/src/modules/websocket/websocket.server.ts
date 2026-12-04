@@ -281,7 +281,7 @@ export class StatsWebSocketServer {
       // Connection attempt logging removed to reduce noise
 
       // Verify authentication
-      let authToken: string | null = null;
+      let authToken: string | null;
       try {
         const url = new URL(req.url || '', `http://${req.headers.host}`);
         let token = url.searchParams.get('token');

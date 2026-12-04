@@ -115,6 +115,8 @@ export interface TrafficTrendPoint {
   time: string;
   upload: number;
   download: number;
+  /** Actual bucket size when it differs from the requested one; see @neko-master/shared. */
+  bucketMinutes?: number;
 }
 
 export interface TimeRange {
