@@ -26,6 +26,7 @@ import (
 )
 
 type trackedFlow struct {
+	StartMs     int64
 	LastUpload  int64
 	LastDown    int64
 	LastSeenMs  int64
@@ -466,9 +467,22 @@ func (r *Runner) ingestSnapshots(snapshots []domain.FlowSnapshot, nowMs int64) {
 		active[s.ID] = struct{}{}
 
 		prev, hasPrev := r.flows[s.ID]
+		if hasPrev && prev.StartMs > 0 && s.StartMs > 0 {
+			if s.StartMs != prev.StartMs {
+				// The gateway reused the ID. Apply the normal first-snapshot rules.
+				hasPrev = false
+			} else {
+				// Same flow: keep each counter's high-water mark across stale samples.
+				s.Upload = max(s.Upload, prev.LastUpload)
+				s.Download = max(s.Download, prev.LastDown)
+			}
+		}
 		counted := false
 		if hasPrev {
 			counted = prev.Counted
+			if s.StartMs == 0 {
+				s.StartMs = prev.StartMs
+			}
 		}
 		domainName := strings.TrimSpace(s.Domain)
 		ip := strings.TrimSpace(s.IP)
@@ -500,10 +514,8 @@ func (r *Runner) ingestSnapshots(snapshots []domain.FlowSnapshot, nowMs int64) {
 			deltaDown = 0
 		} else if hasPrev {
 			if s.Upload < prev.LastUpload || s.Download < prev.LastDown {
-				// Counter reset (gateway restart / connection id reuse): the
-				// counter went backwards. Match the direct gateway collector and
-				// treat the current value as new traffic instead of silently
-				// dropping it, and re-count the connection.
+				// Without comparable starts, preserve the gateway-reset behavior:
+				// count the current values as new traffic and re-count the connection.
 				deltaUp = s.Upload
 				deltaDown = s.Download
 				counted = false
@@ -520,6 +532,7 @@ func (r *Runner) ingestSnapshots(snapshots []domain.FlowSnapshot, nowMs int64) {
 		}
 
 		r.flows[s.ID] = trackedFlow{
+			StartMs:     s.StartMs,
 			LastUpload:  s.Upload,
 			LastDown:    s.Download,
 			LastSeenMs:  nowMs,

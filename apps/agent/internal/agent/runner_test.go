@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -148,6 +149,69 @@ func TestIngestSnapshotsDeltaCalculation(t *testing.T) {
 	}
 	if third[0].Connections != 1 {
 		t.Fatalf("expected reset to re-count connection (1), got %d", third[0].Connections)
+	}
+}
+
+func TestIngestSnapshotsFlowIdentity(t *testing.T) {
+	old := domain.FlowSnapshot{
+		ID: "shared", StartMs: 1000, Upload: 100, Download: 50,
+		Domain: "old.example", IP: "192.0.2.1", SourceIP: "192.0.2.2",
+		Rule: "Domain", RulePayload: "old.example", Chains: []string{"node-a", "group-a"},
+	}
+	fresh := domain.FlowSnapshot{
+		ID: old.ID, StartMs: 2000, Upload: 120, Download: 60,
+		Domain: "new.example", IP: "192.0.2.3", SourceIP: "192.0.2.4",
+		Rule: "DomainSuffix", RulePayload: "new.example", Chains: []string{"node-b", "group-b"},
+	}
+	for _, tc := range []struct {
+		name                              string
+		start, upload, download           int64
+		wantUp, wantDown, wantConnections int64
+		wantMeta                          domain.FlowSnapshot
+	}{
+		{"new start with higher counters", fresh.StartMs, 120, 60, 120, 60, 1, fresh},
+		{"new start with lower counters", fresh.StartMs, 20, 10, 20, 10, 1, fresh},
+		{"same start with lower upload", old.StartMs, 80, 60, 0, 10, 0, old},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := NewRunner(config.Config{MaxPendingUpdates: 10})
+			runner.startedAtMs = old.StartMs
+			runner.ingestSnapshots([]domain.FlowSnapshot{old}, 1000)
+			runner.takeBatch(10)
+
+			// An intervening poll can omit both the start and the metadata.
+			sparse := domain.FlowSnapshot{ID: old.ID, Upload: old.Upload, Download: old.Download}
+			runner.ingestSnapshots([]domain.FlowSnapshot{sparse}, 1500)
+			next := fresh
+			next.StartMs, next.Upload, next.Download = tc.start, tc.upload, tc.download
+			runner.ingestSnapshots([]domain.FlowSnapshot{next}, 2000)
+
+			checkUpdate := func(up, down, connections int64) {
+				t.Helper()
+				batch := runner.takeBatch(10)
+				if len(batch) != 1 {
+					t.Fatalf("expected one update, got %+v", batch)
+				}
+				got, want := batch[0], tc.wantMeta
+				if got.Domain != want.Domain || got.IP != want.IP || got.SourceIP != want.SourceIP ||
+					got.Rule != want.Rule || got.RulePayload != want.RulePayload ||
+					got.Chain != want.Chains[0] || !slices.Equal(got.Chains, want.Chains) {
+					t.Errorf("wrong metadata: got %+v, want metadata from %+v", got, want)
+				}
+				if got.Upload != up || got.Download != down || got.Connections != connections {
+					t.Errorf("got %d/%d bytes and %d connections, want %d/%d and %d", got.Upload, got.Download, got.Connections, up, down, connections)
+				}
+			}
+			checkUpdate(tc.wantUp, tc.wantDown, tc.wantConnections)
+
+			sparse.Upload, sparse.Download = 130, next.Download+5
+			runner.ingestSnapshots([]domain.FlowSnapshot{sparse}, 3000)
+			wantUp := sparse.Upload - next.Upload
+			if tc.start == old.StartMs {
+				wantUp = sparse.Upload - old.Upload
+			}
+			checkUpdate(wantUp, 5, 0)
+		})
 	}
 }
 
