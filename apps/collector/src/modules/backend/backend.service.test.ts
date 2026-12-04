@@ -76,3 +76,45 @@ describe('BackendService agent heartbeat health checks', () => {
     expect(manual.success).toBe(false);
   });
 });
+
+describe('BackendService backend URL validation', () => {
+  let db: StatsDatabase;
+  let cleanup: () => void;
+  let service: BackendService;
+
+  beforeEach(() => {
+    ({ db, cleanup } = createTestDatabase());
+    service = new BackendService(db, new RealtimeStore(), new AuthService(db));
+  });
+
+  afterEach(() => {
+    service.stopHealthChecks();
+    cleanup();
+  });
+
+  it.each([
+    'http://127.0.0.1:8123/?query=SELECT+1#',
+    'http://127.0.0.1:9090/#x',
+    'http://127.0.0.1:9090/?a=1',
+    'http://user:pass@127.0.0.1:9090',
+  ])('rejects %s on create', (url) => {
+    expect(() => service.createBackend({ name: 'x', url, token: '' })).toThrow();
+  });
+
+  it.each([
+    'http://127.0.0.1:9090',
+    'ws://127.0.0.1:9090/connections',
+    'https://gw.example.com/clash/',
+    'agent://home',
+  ])('accepts %s', (url) => {
+    expect(() => service.createBackend({ name: url, url, token: '' })).not.toThrow();
+  });
+
+  it('does not probe a rejected URL in a connection test', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const result = await service.testConnection({ url: 'http://127.0.0.1:8123/?query=SELECT+1#', token: '' });
+    expect(result.success).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});

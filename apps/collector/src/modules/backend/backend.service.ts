@@ -317,6 +317,15 @@ export class BackendService {
     if (!allowed.includes(parsed.protocol)) {
       throw new Error(`Unsupported backend URL scheme '${parsed.protocol}'. Allowed: http, https, ws, wss, agent`);
     }
+    // API paths are appended to the URL, so a query string or fragment would
+    // change which endpoint is requested; credentials in the URL are rejected
+    // by fetch anyway. Gateway secrets go in the token field.
+    if (parsed.search || parsed.hash || url.includes('#')) {
+      throw new Error('Backend URL must not contain a query string or fragment');
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error('Backend URL must not contain credentials; use the token field');
+    }
   }
 
   /**
@@ -554,6 +563,12 @@ export class BackendService {
 
     if (isAgentBackendUrl(url)) {
       return { success: true, message: 'Agent mode backend configured (use backend test by id for realtime online status)' };
+    }
+
+    try {
+      this.validateBackendUrl(url);
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : 'Invalid backend URL' };
     }
     
     if (type === 'surge') {
