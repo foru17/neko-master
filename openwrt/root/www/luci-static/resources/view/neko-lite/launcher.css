@@ -13,7 +13,9 @@
 	--neko-wait-text: #7a4a10;
 	--neko-shadow: 0 12px 32px #18375a0d;
 
+	box-sizing: border-box;
 	container: neko-launcher / inline-size;
+	inline-size: 100%;
 	max-inline-size: 55rem;
 	margin: clamp(1rem, 3vw, 2.25rem) auto;
 	color: var(--neko-title);
@@ -37,6 +39,7 @@
 
 .neko-lp-shell .neko-lp-card {
 	box-sizing: border-box;
+	inline-size: 100%;
 	border: 1px solid var(--neko-line);
 	border-radius: 1rem;
 	background: var(--neko-card);
