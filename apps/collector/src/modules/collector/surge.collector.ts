@@ -185,7 +185,7 @@ interface CompletedRequestInfo {
   id: string;
   finalUpload: number;
   finalDownload: number;
-  completedAt: number;
+  lastSeen: number;
 }
 
 /**
@@ -260,9 +260,8 @@ export function createSurgeCollector(
   let lastSnapshotAt = startedAt;
 
   // Track recently completed requests to prevent double counting
-  // Key: request ID, Value: completion timestamp
   const recentlyCompleted = new Map<string, CompletedRequestInfo>();
-  const COMPLETED_REQUEST_TTL = 5 * 60 * 1000; // Keep for 5 minutes
+  const COMPLETED_REQUEST_TTL = 5 * 60 * 1000; // Grace period after the last sighting
   
   let lastBroadcastTime = 0;
   const broadcastThrottleMs = 500;
@@ -292,7 +291,7 @@ export function createSurgeCollector(
     // Also clean up old completed request records
     let completedCleaned = 0;
     for (const [reqId, info] of recentlyCompleted) {
-      if (now - info.completedAt > COMPLETED_REQUEST_TTL) {
+      if (now - info.lastSeen > COMPLETED_REQUEST_TTL) {
         recentlyCompleted.delete(reqId);
         completedCleaned++;
       }
@@ -530,6 +529,7 @@ export function createSurgeCollector(
         const isFailed = req.failed === true;
 
         // Check if this request was recently completed (prevent double counting)
+        const existing = activeRequests.get(req.id);
         const completedInfo = recentlyCompleted.get(req.id);
         if (completedInfo) {
           // This request was already processed and completed
@@ -538,7 +538,12 @@ export function createSurgeCollector(
           const currentDownload = req.inBytes || 0;
           
           if (currentUpload <= completedInfo.finalUpload && currentDownload <= completedInfo.finalDownload) {
-            // No new traffic, skip this request entirely
+            // Surge can keep a completed request in recent indefinitely.
+            // Keep its dedup record and any active byte baseline while visible.
+            if (isCompleted) {
+              completedInfo.lastSeen = now;
+              if (existing) existing.lastSeen = now;
+            }
             if (DEBUG_SURGE) {
               console.log(`[SurgeCollector:${id}] Skipping completed request: ${req.id}`);
             }
@@ -548,7 +553,6 @@ export function createSurgeCollector(
           recentlyCompleted.delete(req.id);
         }
 
-        const existing = activeRequests.get(req.id);
         const currentUpload = req.outBytes || 0;
         const currentDownload = req.inBytes || 0;
 
@@ -739,7 +743,7 @@ export function createSurgeCollector(
               id: req.id,
               finalUpload: existing.totalUpload,
               finalDownload: existing.totalDownload,
-              completedAt: now,
+              lastSeen: now,
             });
           }
         }
@@ -765,7 +769,7 @@ export function createSurgeCollector(
               id: reqId,
               finalUpload: trackedReq.totalUpload,
               finalDownload: trackedReq.totalDownload,
-              completedAt: now,
+              lastSeen: now,
             });
           }
           
