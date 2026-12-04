@@ -96,3 +96,29 @@ ORDER BY time ASC
     expect(result).toEqual([{ time: '2026-10-08T20:05:00', upload: 3, download: 4 }]);
   });
 });
+
+describe('ClickHouseReader range bounds', () => {
+  const fetchMock = vi.fn<typeof fetch>();
+
+  beforeEach(() => {
+    vi.stubEnv('CH_ENABLED', '1');
+    vi.stubEnv('CH_DATABASE', 'neko_master');
+    vi.stubEnv('STATS_QUERY_SOURCE', 'clickhouse');
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async () => Response.json({ data: [] }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('floors start and end to the minute so the first minute is kept', async () => {
+    await new ClickHouseReader().getTrafficTrendAggregated(1, 1, '2026-11-11T12:00:35.120Z', '2026-11-11T12:00:59.999Z');
+
+    const sql = String(fetchMock.mock.calls[0][1]?.body);
+    expect(sql).toContain("minute >= toDateTime('2026-11-11 12:00:00')");
+    expect(sql).toContain("minute <= toDateTime('2026-11-11 12:00:00')");
+  });
+});

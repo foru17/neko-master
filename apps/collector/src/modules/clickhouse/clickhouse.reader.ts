@@ -1241,9 +1241,12 @@ ORDER BY rule, chain
       // Return current time so the query scans an effectively empty window
       // instead of defaulting to epoch and pulling all historical data.
       console.warn(`[ClickHouse Reader] Invalid date value: ${JSON.stringify(value)}, clamping to now to prevent full table scan`);
-      return new Date().toISOString().slice(0, 19).replace('T', ' ');
+      return `${new Date().toISOString().slice(0, 16).replace('T', ' ')}:00`;
     }
-    return date.toISOString().slice(0, 19).replace('T', ' ');
+    // Rows are written at whole minutes (HH:MM:00). Floor both bounds to the
+    // minute, like SQLite's parseMinuteRange, so a start with seconds does not
+    // drop its first minute.
+    return `${date.toISOString().slice(0, 16).replace('T', ' ')}:00`;
   }
 
   private buildFilters(filters: Record<string, string | undefined>): string {
