@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 NAME = "luci-app-neko-lite"
-VERSION = "0.5.1-r1"
+VERSION = "0.5.1-r2"
 ROOT = Path(__file__).resolve().parents[1]
 CONF = "etc/config/neko-lite"
 BIN = "usr/sbin/neko-lite"

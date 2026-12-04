@@ -14,7 +14,7 @@ opkg print-architecture
 把对应架构的 IPK 上传到路由器 `/tmp` 并安装。例如固件报告的架构为 `aarch64_generic` 时：
 
 ```sh
-opkg install /tmp/luci-app-neko-lite_0.5.1-r1_aarch64_generic.ipk
+opkg install /tmp/luci-app-neko-lite_0.5.1-r2_aarch64_generic.ipk
 ```
 
 - 打开 **服务 → Neko Lite → 采集设置**。首次安装时，填写本机 Mihomo 控制端口与密钥，启用采集并保存应用。程序从 `127.0.0.1` 读取 Mihomo API。
