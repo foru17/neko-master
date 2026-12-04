@@ -814,6 +814,7 @@ require_config_key() {
   fi
 }
 
+# Loads into the calling shell. Batch commands isolate each instance in a subshell.
 load_config() {
   name="$1"
   cf="$(config_file "$name")"
@@ -1173,10 +1174,12 @@ cmd_list() {
     if is_service_managed "$name"; then
       managed=" [$(detect_service_manager)]"
     fi
-    # Load config to show backend info
-    # shellcheck disable=SC1090
-    . "$f"
-    printf '%-20s %-10s backend-id=%s gateway=%s%s\n' "$name" "$status" "${NEKO_BACKEND_ID:-?}" "${NEKO_GATEWAY_TYPE:-?}" "$managed"
+    (
+      # Load config to show backend info
+      # shellcheck disable=SC1090
+      . "$f"
+      printf '%-20s %-10s backend-id=%s gateway=%s%s\n' "$name" "$status" "${NEKO_BACKEND_ID:-?}" "${NEKO_GATEWAY_TYPE:-?}" "$managed"
+    )
   done
   if [ "$found" = false ]; then
     log "no instances configured"
@@ -1193,8 +1196,10 @@ cmd_restart_all() {
     name="$(basename "$f" .env)"
     if is_running "$name"; then
       log "restarting '$name'..."
-      cmd_stop "$name" || true
-      cmd_start "$name"
+      (
+        cmd_stop "$name" || true
+        cmd_start "$name"
+      )
       restarted_any=true
     fi
   done
@@ -1241,32 +1246,34 @@ cmd_upgrade_global() {
     name="$(basename "$f" .env)"
     if is_running "$name"; then
       log "restarting running instance '$name'..."
-      if is_service_managed "$name"; then
-        # Re-generate runner script and update service unit for managed instances
-        load_config "$name"
-        runner="$(generate_runner_script "$name")"
-        manager="$(detect_service_manager)"
-        service="$(service_name_for_instance "$name")"
-        case "$manager" in
-          systemd)
-            write_systemd_unit "$name" "$runner" >/dev/null
-            systemctl daemon-reload
-            systemctl restart "$service"
-            ;;
-          launchd)
-            plist_path="$(write_launchd_plist "$name" "$runner")"
-            launchctl unload "$plist_path" >/dev/null 2>&1 || true
-            launchctl load "$plist_path"
-            ;;
-          openwrt)
-            write_openwrt_init "$name" "$runner" >/dev/null
-            "/etc/init.d/${service}" restart
-            ;;
-        esac
-      else
-        cmd_stop "$name" || true
-        cmd_start "$name"
-      fi
+      (
+        if is_service_managed "$name"; then
+          # Re-generate runner script and update service unit for managed instances
+          load_config "$name"
+          runner="$(generate_runner_script "$name")"
+          manager="$(detect_service_manager)"
+          service="$(service_name_for_instance "$name")"
+          case "$manager" in
+            systemd)
+              write_systemd_unit "$name" "$runner" >/dev/null
+              systemctl daemon-reload
+              systemctl restart "$service"
+              ;;
+            launchd)
+              plist_path="$(write_launchd_plist "$name" "$runner")"
+              launchctl unload "$plist_path" >/dev/null 2>&1 || true
+              launchctl load "$plist_path"
+              ;;
+            openwrt)
+              write_openwrt_init "$name" "$runner" >/dev/null
+              "/etc/init.d/${service}" restart
+              ;;
+          esac
+        else
+          cmd_stop "$name" || true
+          cmd_start "$name"
+        fi
+      )
       restarted_any=true
     fi
   done
