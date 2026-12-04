@@ -30,7 +30,7 @@ start_service() {
 		[ -z "$history_mount" ] || procd_append_param command -history-mount "$history_mount"
 	fi
 	[ -z "$lan_ip" ] || procd_append_param command -web-listen "$lan_ip:$webport"
-	procd_set_param env "NEKO_LITE_SECRET=$secret" GOMAXPROCS=1 GOMEMLIMIT=32MiB
+	procd_set_param env "NEKO_LITE_SECRET=$secret" GOMAXPROCS=1 GOMEMLIMIT=20MiB
 	procd_set_param limits core="0 0"
 	procd_set_param term_timeout 6
 	procd_set_param respawn 3600 5 5

@@ -23,7 +23,7 @@ import (
 const (
 	maxHistoryBytes   = 32 << 10
 	maxDashboardBytes = 48 << 10
-	saveInterval      = 15 * time.Minute
+	saveInterval      = 5 * time.Minute
 )
 
 type settings struct {
@@ -83,7 +83,8 @@ func run(ctx context.Context, config settings) error {
 	}
 	geo := openCountryLookup()
 	defer geo.close()
-	state := stats{geo: geo, details: &detailStore{}, retentionDays: 1}
+	state := stats{geo: geo, details: &detailStore{buffered: true}, retentionDays: 1,
+		skipRanks: true, storageStatus: "disabled"}
 	if storage != nil {
 		state.retentionDays = storage.days
 		state.storageStatus = "ready"
@@ -137,7 +138,7 @@ func run(ctx context.Context, config settings) error {
 	lastSave := time.Now()
 	dirty := false
 	save := func() {
-		if storage == nil || !dirty {
+		if storage == nil || !dirty && state.storageStatus != "unavailable" {
 			return
 		}
 		lastSave = time.Now()
@@ -162,6 +163,14 @@ func run(ctx context.Context, config settings) error {
 		}
 		now := time.Now()
 		status, message := "ready", ""
+		if storage != nil && storage.mount != "" && state.storageStatus == "ready" {
+			root, mountErr := storage.open(false)
+			if mountErr != nil {
+				state.storageStatus = "unavailable"
+			} else {
+				root.Close()
+			}
+		}
 		var rate traffic
 		var changed bool
 		if err == nil {
@@ -170,8 +179,10 @@ func run(ctx context.Context, config settings) error {
 			status, message = "error", err.Error()
 			changed = state.clearExpired(now)
 		}
-		healthChanged := state.details.recordHealth(now, now.Sub(started), message)
-		dirty = dirty || changed || healthChanged
+		if state.recordHistory() {
+			healthChanged := state.details.recordHealth(now, now.Sub(started), message)
+			dirty = dirty || changed || healthChanged
+		}
 		saveAfter := saveInterval
 		if state.storageStatus == "unavailable" {
 			saveAfter = time.Minute

@@ -59,6 +59,7 @@ type stats struct {
 	lastSample    time.Time
 	retentionDays int
 	storageStatus string
+	skipRanks     bool
 }
 
 type dashboard struct {
@@ -95,6 +96,10 @@ func (s *stats) clearExpired(now time.Time) bool {
 	changed := len(kept) != len(s.history)
 	s.history = kept
 	return changed
+}
+
+func (s *stats) recordHistory() bool {
+	return s.storageStatus != "unavailable" && s.storageStatus != "disabled"
 }
 
 func (s *stats) record(current sample, now time.Time) (traffic, bool) {
@@ -136,7 +141,7 @@ func (s *stats) record(current sample, now time.Time) (traffic, bool) {
 		} else {
 			counted = next.volume() > 0
 		}
-		if moved.volume() > 0 {
+		if moved.volume() > 0 && s.recordHistory() {
 			var connections uint64
 			if !counted {
 				connections = 1
@@ -145,18 +150,20 @@ func (s *stats) record(current sample, now time.Time) (traffic, bool) {
 			}
 			labels := conn.labels(s.geo)
 			amount := rankTally{moved, connections}
-			rank.record(labels, amount)
+			if !s.skipRanks {
+				rank.record(labels, amount)
+			}
 			if s.details != nil {
 				detailRows = append(detailRows, detailRow{makeDetailKey(conn, labels), amount, now.Unix()})
 			}
 		}
 		newFlows[conn.ID] = counters{conn.Start, next, counted}
 	}
-	if s.details != nil {
+	if s.details != nil && s.recordHistory() {
 		s.details.record(at, now.Unix(), detailRows, current.active > maxTrackedFlows)
 		changed = changed || len(detailRows) > 0
 	}
-	if batch.volume() > 0 || newConnections > 0 {
+	if s.recordHistory() && (batch.volume() > 0 || newConnections > 0) {
 		if len(s.history) > 0 && s.history[len(s.history)-1].At == at {
 			last := &s.history[len(s.history)-1]
 			last.traffic = last.traffic.add(batch)

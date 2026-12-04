@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -42,10 +43,11 @@ type archiveHour struct {
 }
 
 type archiveFile struct {
-	name  string
-	at    int64
-	port  int
-	bytes int64
+	name   string
+	at     int64
+	port   int
+	bytes  int64
+	recent bool
 }
 
 type historyStorage struct {
@@ -58,19 +60,12 @@ type historyStorage struct {
 	mu        sync.Mutex
 	cursor    int64
 	recovered bool
-	cache     *archiveReadCache
 }
 
 type archivedRange struct {
 	Traffic []bucket
 	Details detailsResponse
 	Health  []healthPoint
-}
-
-type archiveReadCache struct {
-	start int64
-	end   int64
-	data  archivedRange
 }
 
 var errHistoryQuota = errors.New("history quota cannot fit the next file")
@@ -187,15 +182,22 @@ func (s *historyStorage) catalog(root *os.Root) ([]archiveFile, int64, error) {
 			used += info.Size()
 			continue
 		}
-		stem, ok := strings.CutPrefix(name, archivePrefix)
-		if !ok || !strings.HasSuffix(stem, archiveSuffix) {
+		stem, recent := strings.CutPrefix(name, recentPrefix)
+		if !recent {
+			stem = strings.TrimPrefix(name, archivePrefix)
+		}
+		if stem == name || !strings.HasSuffix(stem, archiveSuffix) {
 			continue
 		}
 		portText, timeText, _ := strings.Cut(strings.TrimSuffix(stem, archiveSuffix), "-")
 		port, portErr := strconv.Atoi(portText)
 		at, timeErr := strconv.ParseInt(timeText, 10, 64)
+		formatted := archiveName(port, at)
+		if recent {
+			formatted = recentName(port, at)
+		}
 		if portErr != nil || timeErr != nil || port < 1 || port > 65535 || at <= 0 || at != fileTime(at) ||
-			name != archiveName(port, at) || !entry.Type().IsRegular() {
+			name != formatted || !entry.Type().IsRegular() {
 			continue
 		}
 		info, err := entry.Info()
@@ -205,7 +207,7 @@ func (s *historyStorage) catalog(root *os.Root) ([]archiveFile, int64, error) {
 			}
 			return nil, 0, err
 		}
-		files = append(files, archiveFile{name, at, port, info.Size()})
+		files = append(files, archiveFile{name, at, port, info.Size(), recent})
 		used += info.Size()
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].at < files[j].at })
@@ -219,14 +221,17 @@ func (s *historyStorage) prune(root *os.Root, now time.Time, incoming int64, pro
 	}
 	cutoff := now.Unix() - int64(s.days)*daySeconds
 	for _, f := range files {
-		if f.name == protect || (f.at+hourSeconds > cutoff && used+incoming <= s.limit) {
+		expiresBefore := cutoff
+		if f.recent {
+			expiresBefore = now.Unix() - daySeconds
+		}
+		if f.name == protect || (f.at+hourSeconds > expiresBefore && used+incoming <= s.limit) {
 			continue
 		}
 		if err := root.Remove(f.name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		used -= f.bytes
-		s.cache = nil
 	}
 	if used+incoming > s.limit {
 		return errHistoryQuota
@@ -239,7 +244,14 @@ func (s *historyStorage) put(root *os.Root, now time.Time, name string, data []b
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	err = s.prune(root, now, int64(len(data)), name)
+	incoming := int64(len(data))
+	if strings.HasPrefix(name, recentPrefix) {
+		if legacy, err := regularFile(root, s.name+".details.gz"); err == nil {
+			// The migration keeps its source until the last hour has been committed.
+			incoming -= legacy.Size()
+		}
+	}
+	err = s.prune(root, now, incoming, name)
 	if err == errHistoryQuota && info != nil && (name == s.name || name == s.name+".details.gz") {
 		// A lower configured limit may leave a legacy checkpoint already above
 		// quota. Keep the old checkpoint until its smaller replacement is durable.
@@ -271,14 +283,19 @@ func (s *historyStorage) put(root *os.Root, now time.Time, name string, data []b
 	}
 	dir, err := root.Open(".")
 	if err != nil {
-		return err
+		log.Printf("open saved history directory: %v", err)
+		return nil
 	}
 	defer dir.Close()
 	err = dir.Sync()
 	if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.ENOTSUP) {
 		return nil
 	}
-	return err
+	if err != nil {
+		// Rename already committed the update. Retrying would replay a saved delta.
+		log.Printf("sync history directory: %v", err)
+	}
+	return nil
 }
 
 func encodeCompressed(value any, limit int) ([]byte, error) {
@@ -302,7 +319,6 @@ func (s *historyStorage) saveHours(root *os.Root, now time.Time, state *stats) e
 	}
 	last := fileTime(now.Unix())
 	first := fileTime(now.Unix() - daySeconds + bucketSeconds)
-	health := state.details.healthHistory()
 	for at := max(first, s.cursor+hourSeconds); at < last; at += hourSeconds {
 		hour := archiveHour{At: at, Traffic: bucket{At: at}}
 		for _, b := range state.history {
@@ -311,6 +327,7 @@ func (s *historyStorage) saveHours(root *os.Root, now time.Time, state *stats) e
 				hour.Traffic.Connections += b.Connections
 			}
 		}
+		details, health := s.recent(root, nil, at, at+hourSeconds-1)
 		for i := len(health) - 1; i >= 0; i-- {
 			if second := health[i].Time / 1000; second >= at && second < at+hourSeconds {
 				hour.Health = &health[i]
@@ -320,7 +337,6 @@ func (s *historyStorage) saveHours(root *os.Root, now time.Time, state *stats) e
 		if hour.Health == nil && hour.Traffic.volume() == 0 && hour.Traffic.Connections == 0 {
 			continue
 		}
-		details := state.details.query(at, at+hourSeconds-1)
 		hour.Rows, hour.Since, hour.Partial = details.Rows, details.Since, details.Partial
 		if details.Since > at+hourSeconds {
 			hour.Partial = true
@@ -342,7 +358,6 @@ func (s *historyStorage) saveHours(root *os.Root, now time.Time, state *stats) e
 			return err
 		}
 		s.cursor = at
-		s.cache = nil
 	}
 	return nil
 }
@@ -360,7 +375,7 @@ func (s *historyStorage) recover(root *os.Root, state *stats, now time.Time) err
 	if err := readHistory(root.FS(), s.name, s.port, &recent, now); err != nil {
 		return err
 	}
-	if err := recent.details.read(root.FS(), s.name+".details.gz", s.port, now); err != nil {
+	if err := s.migrateRecent(root, now); err != nil {
 		return err
 	}
 	files, _, err := s.catalog(root)
@@ -368,7 +383,7 @@ func (s *historyStorage) recover(root *os.Root, state *stats, now time.Time) err
 		return err
 	}
 	for _, file := range files {
-		if file.port == s.port && file.at < fileTime(now.Unix()) {
+		if !file.recent && file.port == s.port && file.at < fileTime(now.Unix()) {
 			s.cursor = max(s.cursor, file.at)
 		}
 	}
@@ -382,26 +397,13 @@ func (s *historyStorage) save(state *stats, now time.Time) error {
 	defer s.mu.Unlock()
 	root, err := s.open(true)
 	if err != nil {
-		s.cache = nil
 		return err
 	}
 	defer root.Close()
 	if err := s.recover(root, state, now); err != nil {
 		return err
 	}
-	detail := state.details.disk(s.port)
-	limit := min(maxDetailFile, int(s.limit/4))
-	data, err := encodeCompressed(detail, limit)
-	for err != nil && len(detail.Buckets) > 0 {
-		n := (len(detail.Buckets) + 1) / 2
-		detail.Since = max(detail.Since, detail.Buckets[n-1].At+bucketSeconds)
-		detail.Buckets = detail.Buckets[n:]
-		data, err = encodeCompressed(detail, limit)
-	}
-	if err != nil {
-		return err
-	}
-	if err := s.put(root, now, s.name+".details.gz", data); err != nil {
+	if err := s.flushRecent(root, now, state.details); err != nil {
 		return err
 	}
 	history, err := json.Marshal(historyFile{s.port, state.history})
@@ -442,7 +444,7 @@ func readArchive(root *os.Root, file archiveFile) (archiveHour, error) {
 func mergeRows(merged map[detailKey]detailRow, rows []detailRow) (partial bool) {
 	for _, row := range rows {
 		old, exists := merged[row.detailKey]
-		if !exists && len(merged) >= maxDetailRows {
+		if !exists && len(merged) >= maxQueryRows {
 			partial = true
 			continue
 		}
@@ -465,9 +467,6 @@ func (s *historyStorage) query(start, end int64) (archivedRange, error) {
 	}
 	defer root.Close()
 	start, end = fileTime(start), fileTime(end)
-	if v := s.cache; v != nil && v.start == start && v.end == end {
-		return v.data, nil
-	}
 	files, _, err := s.catalog(root)
 	if err != nil {
 		return archivedRange{}, err
@@ -475,7 +474,7 @@ func (s *historyStorage) query(start, end int64) (archivedRange, error) {
 	result := archivedRange{}
 	merged := make(map[detailKey]detailRow)
 	for _, file := range slices.Backward(files) {
-		if file.port != s.port || file.at < start || file.at > end {
+		if file.recent || file.port != s.port || file.at < start || file.at > end {
 			continue
 		}
 		hour, err := readArchive(root, file)
@@ -498,6 +497,5 @@ func (s *historyStorage) query(start, end int64) (archivedRange, error) {
 	for _, row := range merged {
 		result.Details.Rows = append(result.Details.Rows, row)
 	}
-	s.cache = &archiveReadCache{start, end, result}
 	return result, nil
 }

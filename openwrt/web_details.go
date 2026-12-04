@@ -56,24 +56,23 @@ func (p *webPanel) serveDetails(w http.ResponseWriter, r *http.Request) {
 		writeDetailRows(encoded, string(header[:len(header)-1])+`,"rows":[`, "]}", result.Rows)
 	case webPath + "api/health":
 		points := p.details.healthHistory()
+		now := time.Now().Unix()
+		start, end := now-daySeconds, now
 		if r.URL.Query().Has("start") {
-			now := time.Now().Unix()
-			start, end, ok := p.readRange(r, now)
+			var ok bool
+			start, end, ok = p.readRange(r, now)
 			if !ok {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			pivot := p.archiveBoundary(start, now)
-			if pivot > 0 {
-				if history, err := p.storage.query(start, min(end, pivot-1)); err == nil {
-					kept := points[:0]
-					for _, point := range points {
-						if point.Time >= pivot*1000 {
-							kept = append(kept, point)
-						}
-					}
-					points = append(append([]healthPoint{}, history.Health...), kept...)
-				}
+		}
+		pivot := p.archiveBoundary(start, now)
+		if p.storage != nil {
+			_, points, _ = p.storage.queryRecent(p.details, max(start, max(pivot, now-daySeconds)), end)
+		}
+		if pivot > 0 {
+			if history, err := p.storage.query(start, min(end, pivot-1)); err == nil {
+				points = append(append([]healthPoint{}, history.Health...), points...)
 			}
 		}
 		json.NewEncoder(w).Encode(points)
@@ -109,18 +108,18 @@ func (p *webPanel) archiveBoundary(start, now int64) int64 {
 func (p *webPanel) trafficDetails(start, end, now int64) detailsResponse {
 	pivot := p.archiveBoundary(start, now)
 	if pivot == 0 {
-		return p.details.query(max(start, now-daySeconds), end)
+		return p.recentDetails(max(start, now-daySeconds), end)
 	}
 	archive, err := p.storage.query(start, min(end, pivot-1))
 	if err != nil {
-		recent := p.details.query(max(start, now-daySeconds), end)
+		recent := p.recentDetails(max(start, now-daySeconds), end)
 		recent.ArchiveUnavailable = true
 		return recent
 	}
 	if len(archive.Traffic) == 0 {
-		return p.details.query(max(start, now-daySeconds), end)
+		return p.recentDetails(max(start, now-daySeconds), end)
 	}
-	recent := p.details.query(max(start, pivot), end)
+	recent := p.recentDetails(max(start, pivot), end)
 	rows := make(map[detailKey]detailRow)
 	mergeRows(rows, recent.Rows)
 	capped := mergeRows(rows, archive.Details.Rows)
@@ -135,6 +134,14 @@ func (p *webPanel) trafficDetails(start, end, now int64) detailsResponse {
 	recent.History = archive.Traffic
 	recent.HistoryBefore = pivot
 	return recent
+}
+
+func (p *webPanel) recentDetails(start, end int64) detailsResponse {
+	if p.storage == nil {
+		return p.details.query(start, end)
+	}
+	result, _, _ := p.storage.queryRecent(p.details, start, end)
+	return result
 }
 
 func (p *webPanel) gwRead(w http.ResponseWriter, r *http.Request, resource string) {

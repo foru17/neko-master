@@ -62,11 +62,12 @@ type detailsResponse struct {
 }
 
 type detailStore struct {
-	mu      sync.RWMutex
-	buckets []detailBucket
-	health  []healthPoint
-	rows    int
-	since   int64
+	mu       sync.RWMutex
+	buckets  []detailBucket
+	health   []healthPoint
+	rows     int
+	since    int64
+	buffered bool
 }
 
 func makeDetailKey(conn connection, labels [rankKinds]string) detailKey {
@@ -129,7 +130,11 @@ func (d *detailStore) record(at, now int64, rows []detailRow, partial bool) {
 }
 
 func (d *detailStore) trim(at int64) {
-	first := at - (historyCount-1)*bucketSeconds
+	count := historyCount
+	if d.buffered {
+		count = bufferedDetailBuckets
+	}
+	first := at - int64(count-1)*bucketSeconds
 	n := 0
 	for n < len(d.buckets) && (d.buckets[n].at < first || d.rows > maxDetailRows) {
 		d.rows -= len(d.buckets[n].rows)
@@ -181,7 +186,11 @@ func (d *detailStore) recordHealth(now time.Time, latency time.Duration, message
 		ms := latency.Milliseconds()
 		point.Status, point.Latency = "healthy", &ms
 	}
-	if n >= maxHealthPoints {
+	limit := maxHealthPoints
+	if d.buffered {
+		limit = bufferedDetailBuckets * bucketSeconds / 60
+	}
+	if n >= limit {
 		d.health = slices.Delete(d.health, 0, 1)
 	}
 	d.health = append(d.health, point)
@@ -395,4 +404,23 @@ func (d *detailStore) mergeRecent(old *detailStore, now time.Time) {
 		d.health = append(d.health, point)
 	}
 	sort.Slice(d.health, func(i, j int) bool { return d.health[i].Time < d.health[j].Time })
+}
+
+// A completed save moves this hour from the buffer to disk.
+func (d *detailStore) discardHour(at int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.buckets = slices.DeleteFunc(d.buckets, func(b detailBucket) bool {
+		if fileTime(b.at) != at {
+			return false
+		}
+		d.rows -= len(b.rows)
+		return true
+	})
+	d.health = slices.DeleteFunc(d.health, func(h healthPoint) bool { return fileTime(h.Time/1000) == at })
+	if len(d.buckets) > 0 {
+		d.since = d.buckets[0].at
+	} else {
+		d.since = 0
+	}
 }

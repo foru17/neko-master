@@ -580,7 +580,7 @@
     "coverage": "明细采集始于 {date}",
     "detailUnavailable": "暂时无法读取流量明细。",
     "rangeUnavailable": "请选择过去 {days} 天内的有效时间范围。",
-    "storageUnavailable": "历史存储暂不可用，实时采集继续运行。请检查挂载点、写入权限及剩余空间。",
+    "storageUnavailable": "历史暂停入库，实时速率继续显示。请检查挂载点、写入权限及剩余空间。",
     "hourlyArchive": "较早的历史按小时汇总。"
   }
 }

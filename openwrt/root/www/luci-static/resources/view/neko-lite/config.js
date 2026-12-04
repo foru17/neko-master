@@ -30,7 +30,7 @@ return view.extend({
 		webport.rmempty = false;
 		webport.default = '3088';
 
-		const persist = section.taboption('history', form.Flag, 'persist', '启用历史存储', '每隔 15 分钟保存，正常停止时也会保存。');
+		const persist = section.taboption('history', form.Flag, 'persist', '启用历史存储', '默认写入本地存储，每 5 分钟及正常停止时保存。磁盘不可用时暂停入库。');
 		persist.rmempty = false;
 		persist.default = '1';
 

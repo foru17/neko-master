@@ -580,7 +580,7 @@
     "coverage": "Detail collection started {date}",
     "detailUnavailable": "Traffic details are temporarily unavailable.",
     "rangeUnavailable": "Choose a valid range within the last {days} days.",
-    "storageUnavailable": "History storage is unavailable. Live collection continues. Check the mount, permissions, and free space.",
+    "storageUnavailable": "History recording is paused. Live rates remain available. Check the mount, permissions, and free space.",
     "hourlyArchive": "Older history is aggregated by the hour."
   }
 }
