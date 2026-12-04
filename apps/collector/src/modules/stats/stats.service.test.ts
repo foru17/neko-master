@@ -369,3 +369,59 @@ describe('StatsService', () => {
     });
   });
 });
+
+describe('StatsService trend bucket past the minute retention', () => {
+  let db: StatsDatabase;
+  let cleanup: () => void;
+  let backendId: number;
+  let service: StatsService;
+
+  beforeEach(() => {
+    ({ db, cleanup } = createTestDatabase());
+    backendId = createTestBackend(db);
+    service = new StatsService(db, realtimeStore);
+  });
+
+  afterEach(() => {
+    realtimeStore.clearBackend(backendId);
+    cleanup();
+  });
+
+  function writeAt(ms: number, upload: number, download: number) {
+    db.batchUpdateTrafficStats(backendId, [{
+      domain: 'example.com', ip: '1.2.3.4', chain: 'DIRECT', chains: ['DIRECT'],
+      rule: 'Match', rulePayload: '', upload, download, timestampMs: ms,
+    }]);
+  }
+
+  it('reports the hourly bucket it actually used for an old short window', async () => {
+    const hourMs = 60 * 60 * 1000;
+    const oldHour = Math.floor((Date.now() - 10 * 24 * hourMs) / hourMs) * hourMs;
+    writeAt(oldHour + 5 * 60 * 1000, 600, 1200);
+    const timeRange = {
+      start: new Date(oldHour).toISOString(),
+      end: new Date(oldHour + hourMs - 60 * 1000).toISOString(),
+      active: true,
+    };
+
+    const points = await service.getTrafficTrendAggregatedWithRouting(backendId, timeRange, 60, 1);
+
+    expect(points.length).toBe(1);
+    expect(points[0].bucketMinutes).toBe(60);
+    expect(points[0].upload).toBe(600);
+  });
+
+  it('leaves recent windows unmarked', async () => {
+    writeAt(Date.now() - 5 * 60 * 1000, 10, 20);
+    const timeRange = {
+      start: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
+      end: new Date().toISOString(),
+      active: true,
+    };
+
+    const points = await service.getTrafficTrendAggregatedWithRouting(backendId, timeRange, 30, 1);
+
+    expect(points.length).toBeGreaterThan(0);
+    expect(points.every((point) => point.bucketMinutes === undefined)).toBe(true);
+  });
+});

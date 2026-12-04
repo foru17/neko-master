@@ -82,6 +82,12 @@ export interface TrafficTrendPoint {
   time: string;
   upload: number;
   download: number;
+  /**
+   * Actual bucket size in minutes, set only when it differs from the requested
+   * one (e.g. minute rows past retention are read from hourly rows). Divide by
+   * this, not the requested bucket, when turning bytes into a rate.
+   */
+  bucketMinutes?: number;
 }
 
 export interface DailyStats {

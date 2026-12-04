@@ -115,6 +115,26 @@ export class TimeseriesRepository extends BaseRepository {
     return stmt.all(backendId, startStr, endStr) as Array<{ time: string; upload: number; download: number }>;
   }
 
+  private resolveTrendStartMinute(minutes: number, start?: string, end?: string): string {
+    const range = this.parseMinuteRange(start, end);
+    const cutoff = new Date(Date.now() - minutes * 60 * 1000);
+    return range?.startMinute || cutoff.toISOString().slice(0, 16) + ':00';
+  }
+
+  /**
+   * Bucket size the aggregated trend will actually use. Minute rows older than
+   * the retention window are gone, so a sub-hour bucket whose start is past the
+   * minute retention is read from hourly rows. Long ranges with small buckets
+   * that start inside the retention still read minute_stats on purpose.
+   */
+  resolveTrendBucketMinutes(minutes: number, bucketMinutes: number, start?: string, end?: string): number {
+    const startMinute = this.resolveTrendStartMinute(minutes, start, end);
+    if (bucketMinutes < 60 && isBeforeMinuteRetention(this.minuteKeyToDate(startMinute).getTime())) {
+      return 60;
+    }
+    return bucketMinutes;
+  }
+
   getTrafficTrendAggregated(
     backendId: number,
     minutes = 30,
@@ -124,17 +144,10 @@ export class TimeseriesRepository extends BaseRepository {
     tzOffsetMinutes = 0,
   ): Array<{ time: string; upload: number; download: number }> {
     const range = this.parseMinuteRange(start, end);
-    const cutoff = new Date(Date.now() - minutes * 60 * 1000);
-    const cutoffStr = cutoff.toISOString().slice(0, 16) + ':00';
-    const startMinute = range?.startMinute || cutoffStr;
+    const startMinute = this.resolveTrendStartMinute(minutes, start, end);
     const endMinute = range?.endMinute || this.toMinuteKey(new Date());
 
-    // Minute rows older than the retention window are gone; read hourly rows.
-    // Long ranges with small buckets still read minute_stats on purpose; only
-    // switch when the requested start is past the minute retention.
-    if (bucketMinutes < 60 && isBeforeMinuteRetention(this.minuteKeyToDate(startMinute).getTime())) {
-      bucketMinutes = 60;
-    }
+    bucketMinutes = this.resolveTrendBucketMinutes(minutes, bucketMinutes, start, end);
 
     // For bucketMinutes >= 60, use hourly_stats (60x fewer rows for 7-day queries)
     if (bucketMinutes >= 60) {

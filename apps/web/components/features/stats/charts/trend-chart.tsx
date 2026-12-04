@@ -133,7 +133,13 @@ export const TrafficTrendChart = React.memo(
     const t = useTranslations("trend");
     const chartT = useTranslations("chart");
     const [mode, setMode] = useState<TrendMode>("traffic");
-    const bucketSeconds = Math.max(60, Math.round(bucketMinutes * 60));
+    // The server reports a coarser bucket when it had to (e.g. hourly rows
+    // past the minute retention); rates must use the bucket the data has.
+    const effectiveBucketMinutes = useMemo(
+      () => data.reduce((size, point) => Math.max(size, point.bucketMinutes ?? 0), bucketMinutes),
+      [data, bucketMinutes],
+    );
+    const bucketSeconds = Math.max(60, Math.round(effectiveBucketMinutes * 60));
     const formatValue = mode === "speed" ? formatBytesPerSecond : formatBytes;
     const nowMs = useNow(mode === "speed");
     // Upper bound of complete buckets: now, or the query end for past windows.

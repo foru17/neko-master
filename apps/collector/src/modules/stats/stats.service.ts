@@ -1497,11 +1497,24 @@ export class StatsService {
     bucketMinutes: number,
     tzOffsetMinutes = 0,
   ): TrafficTrendPoint[] {
-    const base = this.getTrafficTrendAggregatedBase(backendId, timeRange, minutes, bucketMinutes, tzOffsetMinutes);
-    if (!this.shouldIncludeRealtime(timeRange)) {
-      return base;
-    }
-    return this.realtimeStore.mergeTrend(backendId, base, minutes, bucketMinutes, undefined, tzOffsetMinutes);
+    const effectiveBucket = this.db.repos.timeseries.resolveTrendBucketMinutes(
+      minutes, bucketMinutes, timeRange.start, timeRange.end,
+    );
+    const base = this.getTrafficTrendAggregatedBase(backendId, timeRange, minutes, effectiveBucket, tzOffsetMinutes);
+    const points = this.shouldIncludeRealtime(timeRange)
+      ? this.realtimeStore.mergeTrend(backendId, base, minutes, effectiveBucket, undefined, tzOffsetMinutes)
+      : base;
+    return this.stampTrendBucket(points, bucketMinutes, effectiveBucket);
+  }
+
+  /** Mark points whose bucket differs from the requested one (see TrafficTrendPoint.bucketMinutes). */
+  private stampTrendBucket(
+    points: TrafficTrendPoint[],
+    requestedBucket: number,
+    effectiveBucket: number,
+  ): TrafficTrendPoint[] {
+    if (effectiveBucket === requestedBucket) return points;
+    return points.map((point) => ({ ...point, bucketMinutes: effectiveBucket }));
   }
 
   async getTrafficTrendAggregatedWithRouting(
@@ -1526,13 +1539,20 @@ export class StatsService {
             tzOffsetMinutes,
           )
         : null;
+    // ClickHouse keeps minute rows for the whole range; SQLite may fall back
+    // to hourly rows past the minute retention.
+    const effectiveBucket = chBase
+      ? bucketMinutes
+      : this.db.repos.timeseries.resolveTrendBucketMinutes(
+          minutes, bucketMinutes, timeRange.start, timeRange.end,
+        );
     const base =
       chBase ||
       this.getTrafficTrendAggregatedBase(
         backendId,
         timeRange,
         minutes,
-        bucketMinutes,
+        effectiveBucket,
         tzOffsetMinutes,
       );
     if (!chBase) {
@@ -1540,10 +1560,10 @@ export class StatsService {
     }
     this.recordRoute('trend.aggregated', chBase ? 'clickhouse' : 'sqlite');
 
-    if (!this.shouldIncludeRealtime(timeRange)) {
-      return base;
-    }
-    return this.realtimeStore.mergeTrend(backendId, base, minutes, bucketMinutes, undefined, tzOffsetMinutes);
+    const points = this.shouldIncludeRealtime(timeRange)
+      ? this.realtimeStore.mergeTrend(backendId, base, minutes, effectiveBucket, undefined, tzOffsetMinutes)
+      : base;
+    return this.stampTrendBucket(points, bucketMinutes, effectiveBucket);
   }
 
   /**
