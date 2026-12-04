@@ -1,0 +1,4 @@
+/root/etc/config/neko-lite text eol=lf
+/root/etc/init.d/neko-lite text eol=lf
+/root/usr/libexec/rpcd/luci.neko-lite text eol=lf
+*.py text eol=lf

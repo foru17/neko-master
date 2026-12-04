@@ -1,0 +1,16 @@
+{
+	"luci-app-neko-lite": {
+		"description": "查看 Neko Lite 采集状态",
+		"read": {
+			"ubus": { "luci.neko-lite": ["snapshot", "web"] }
+		}
+	},
+	"luci-app-neko-lite-config": {
+		"description": "管理 Neko Lite 并打开独立面板",
+		"read": {
+			"uci": ["neko-lite"],
+			"ubus": { "luci.neko-lite": ["launch", "web"] }
+		},
+		"write": { "uci": ["neko-lite"] }
+	}
+}

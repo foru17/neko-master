@@ -1,0 +1,272 @@
+.neko-lp-shell {
+	--neko-card: #fff;
+	--neko-head: #f6f9ff;
+	--neko-input: #f7f9fc;
+	--neko-line: #dbe3ef;
+	--neko-title: #16233a;
+	--neko-label: #465776;
+	--neko-blue: #005ce6;
+	--neko-blue-hover: #004cbe;
+	--neko-ok-bg: #e6f7ee;
+	--neko-ok-text: #075d42;
+	--neko-wait-bg: #fbf2e2;
+	--neko-wait-text: #7a4a10;
+	--neko-shadow: 0 12px 32px #18375a0d;
+
+	container: neko-launcher / inline-size;
+	max-inline-size: 55rem;
+	margin: clamp(1rem, 3vw, 2.25rem) auto;
+	color: var(--neko-title);
+}
+
+:is(.dark, [data-theme="dark"], [data-darkmode="true"]) .neko-lp-shell {
+	--neko-card: #1a2434;
+	--neko-head: #202e43;
+	--neko-input: #131c29;
+	--neko-line: #344760;
+	--neko-title: #f1f5ff;
+	--neko-label: #b4c3dc;
+	--neko-blue: #245fcb;
+	--neko-blue-hover: #2056b7;
+	--neko-ok-bg: #16392f;
+	--neko-ok-text: #95e7c5;
+	--neko-wait-bg: #372b1e;
+	--neko-wait-text: #f3d6a7;
+	--neko-shadow: none;
+}
+
+.neko-lp-shell .neko-lp-card {
+	box-sizing: border-box;
+	border: 1px solid var(--neko-line);
+	border-radius: 1rem;
+	background: var(--neko-card);
+	box-shadow: var(--neko-shadow);
+}
+
+.neko-lp-shell .neko-lp-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .75rem 1rem;
+	padding: 1.25rem;
+	border-block-end: 1px solid var(--neko-line);
+	border-start-start-radius: calc(1rem - 1px);
+	border-start-end-radius: calc(1rem - 1px);
+	background: var(--neko-head);
+}
+
+.neko-lp-shell .neko-lp-identity {
+	display: flex;
+	align-items: center;
+	gap: .75rem;
+	min-inline-size: 0;
+}
+
+.neko-lp-shell .neko-lp-identity > div {
+	min-inline-size: 0;
+}
+
+.neko-lp-shell .neko-lp-logo {
+	flex: none;
+	display: block;
+	inline-size: 3rem;
+	block-size: 3rem;
+	border-radius: .8rem;
+}
+
+.neko-lp-shell .neko-lp-heading h2 {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	color: var(--neko-title);
+	font-size: 1.35rem;
+	font-weight: 700;
+	line-height: 1.2;
+	letter-spacing: -.02em;
+	overflow-wrap: anywhere;
+}
+
+.neko-lp-shell .neko-lp-heading p {
+	margin: .25rem 0 0;
+	color: var(--neko-label);
+	font-size: .83rem;
+	line-height: 1.4;
+}
+
+.neko-lp-shell .neko-lp-status {
+	display: inline-flex;
+	align-items: center;
+	gap: .4rem;
+	flex: none;
+	padding: .28rem .63rem;
+	border-radius: 99rem;
+	background: var(--neko-wait-bg);
+	color: var(--neko-wait-text);
+	font-size: .78rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.neko-lp-shell .neko-lp-status[data-state="ready"] {
+	background: var(--neko-ok-bg);
+	color: var(--neko-ok-text);
+}
+
+.neko-lp-shell .neko-lp-dot {
+	inline-size: .4rem;
+	block-size: .4rem;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.neko-lp-shell .neko-lp-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: end;
+	gap: 1.1rem;
+	padding: 1.25rem;
+}
+
+.neko-lp-shell .neko-lp-endpoint {
+	min-inline-size: 0;
+}
+
+.neko-lp-shell .neko-lp-label-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .2rem .75rem;
+	align-items: baseline;
+	justify-content: space-between;
+	margin-block-end: .4rem;
+	color: var(--neko-label);
+	font-size: .82rem;
+	font-weight: 600;
+}
+
+.neko-lp-shell .neko-lp-feedback {
+	color: var(--neko-ok-text);
+	font-size: .75rem;
+	font-weight: 500;
+}
+
+.neko-lp-shell input.neko-lp-address {
+	box-sizing: border-box;
+	display: block;
+	inline-size: 100%;
+	min-inline-size: 0;
+	min-block-size: 2.75rem;
+	margin: 0;
+	padding: .55rem .75rem;
+	border: 1px solid var(--neko-line);
+	border-radius: .55rem;
+	background: var(--neko-input);
+	box-shadow: none;
+	color: var(--neko-title);
+	font: .82rem/1.35 ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.neko-lp-shell .neko-lp-actions {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: .55rem;
+}
+
+.neko-lp-shell .neko-lp-action {
+	box-sizing: border-box;
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+	gap: .45rem;
+	min-inline-size: 6rem;
+	min-block-size: 2.75rem;
+	margin: 0;
+	padding: .55rem .9rem;
+	border: 1px solid transparent;
+	border-radius: .55rem;
+	box-shadow: none;
+	font: inherit;
+	font-size: .87rem;
+	font-weight: 650;
+	line-height: 1.35;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.neko-lp-shell .neko-lp-primary {
+	border-color: var(--neko-blue);
+	background: var(--neko-blue);
+	color: #fff;
+}
+
+.neko-lp-shell .neko-lp-primary:hover {
+	border-color: var(--neko-blue-hover);
+	background: var(--neko-blue-hover);
+	color: #fff;
+	text-decoration: none;
+}
+
+.neko-lp-shell .neko-lp-secondary {
+	border-color: var(--neko-line);
+	background: var(--neko-card);
+	color: var(--neko-title);
+}
+
+.neko-lp-shell .neko-lp-secondary:hover {
+	background: var(--neko-input);
+	color: var(--neko-title);
+}
+
+.neko-lp-shell :is(.neko-lp-action, .neko-lp-address):focus-visible {
+	outline: 2px solid var(--neko-blue);
+	outline-offset: 2px;
+}
+
+.neko-lp-shell .neko-lp-arrow {
+	font-size: 1rem;
+	line-height: 1;
+}
+
+.neko-lp-shell .neko-lp-notice {
+	margin: 0;
+	padding-block: .45rem;
+	color: var(--neko-label);
+	font-size: .87rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+@container neko-launcher (min-width: 34rem) {
+	.neko-lp-shell .neko-lp-heading,
+	.neko-lp-shell .neko-lp-body {
+		padding-inline: 1.6rem;
+	}
+
+	.neko-lp-shell .neko-lp-body {
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 1.5rem;
+	}
+
+	.neko-lp-shell .neko-lp-actions {
+		flex-direction: row;
+		justify-content: end;
+	}
+}
+
+@supports not (container-type: inline-size) {
+	@media (min-width: 50rem) {
+		.neko-lp-shell .neko-lp-body {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+
+		.neko-lp-shell .neko-lp-actions {
+			flex-direction: row;
+			justify-content: end;
+		}
+	}
+}

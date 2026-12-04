@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="light dark">
+	<title>Neko Lite · 流量总览</title>
+	<link rel="icon" href="data:,">
+	<link rel="stylesheet" href="dashboard.css">
+	<script src="dashboard.js" defer></script>
+</head>
+<body>
+	<a class="skip" href="#overview">跳到流量总览</a>
+	<div id="login" class="gate" hidden>
+		<div class="gate-card">
+			<div class="brand"><span class="brand-mark" aria-hidden="true">N</span><strong>Neko Lite</strong></div>
+			<h1>登录流量面板</h1>
+			<p id="login-message">请先登录路由器，在「服务 → Neko Lite」点击「打开面板」。</p>
+			<a class="primary" id="login-link" href="/cgi-bin/luci/admin/services/neko-lite">前往路由器登录</a>
+		</div>
+	</div>
+	<div class="shell" id="dashboard" hidden>
+		<aside class="sidebar">
+			<a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">N</span><span><strong>Neko Lite</strong><small>流量监控</small></span></a>
+			<nav aria-label="面板导航">
+				<a href="#overview" class="nav-link" aria-current="location"><span aria-hidden="true">▦</span> 流量总览</a>
+				<a href="#rankings" class="nav-link"><span aria-hidden="true">≡</span> 流量排行</a>
+			</nav>
+			<div class="sidebar-footer">
+				<a class="nav-link" id="config-link" target="_blank" rel="noopener" href="/cgi-bin/luci/admin/services/neko-lite/config"><span aria-hidden="true">⚙</span> 采集设置 <span class="external" aria-hidden="true">↗</span></a>
+			</div>
+		</aside>
+		<main id="overview" tabindex="-1">
+			<header class="page-header">
+				<div>
+					<h1>流量总览</h1>
+					<p class="subheading">Mihomo / OpenClash · 本机采集</p>
+				</div>
+				<div class="header-actions">
+					<span class="status" id="collector-status" data-state="connecting" role="status">正在连接</span>
+					<button id="theme" class="plain-button" type="button" aria-pressed="false">深色模式</button>
+					<button id="logout" class="plain-button" type="button">退出</button>
+				</div>
+			</header>
+			<p id="status-detail" class="notice" hidden></p>
+			<dl class="summary">
+				<div class="metric"><dt>下载速率 <span class="meter-icon download" aria-hidden="true">↓</span></dt><dd><span id="live-down">—</span><small>当前采样</small></dd></div>
+				<div class="metric"><dt>上传速率 <span class="meter-icon upload" aria-hidden="true">↑</span></dt><dd><span id="live-up">—</span><small>当前采样</small></dd></div>
+				<div class="metric"><dt>活跃连接 <span class="meter-icon connections" aria-hidden="true">≋</span></dt><dd><span id="active">—</span><small>当前 Mihomo 连接</small></dd></div>
+				<div class="metric"><dt>累计流量 <span class="meter-icon total" aria-hidden="true">∑</span></dt><dd><span id="day-total">—</span><small>最近 24 小时</small></dd></div>
+			</dl>
+
+			<div class="analysis-grid">
+				<section class="panel trend" aria-labelledby="trend-title">
+					<header class="panel-header">
+						<div><h2 id="trend-title">流量趋势</h2><p>每 5 分钟汇总</p></div>
+						<div class="segments" role="group" aria-label="趋势时间范围">
+							<button type="button" data-hours="1" aria-pressed="false">1 小时</button>
+							<button type="button" data-hours="6" aria-pressed="false">6 小时</button>
+							<button type="button" data-hours="24" aria-pressed="true">24 小时</button>
+						</div>
+					</header>
+					<div class="chart-legend">
+						<span><i class="line-key down" aria-hidden="true"></i>下载</span>
+						<span><i class="line-key up" aria-hidden="true"></i>上传</span>
+					</div>
+					<div class="chart-frame">
+						<canvas id="trend-chart" aria-hidden="true"></canvas>
+						<p id="chart-empty" class="chart-empty" hidden>这个时段暂无流量</p>
+						<p id="chart-tooltip" class="chart-tooltip" hidden></p>
+					</div>
+					<details id="history-details">
+						<summary>查看趋势数据</summary>
+						<div class="table-scroll history-scroll" role="region" aria-label="五分钟流量明细" tabindex="0">
+							<table><caption class="sr-only">五分钟流量明细</caption>
+								<thead><tr><th scope="col">时间</th><th scope="col">下载</th><th scope="col">上传</th></tr></thead>
+								<tbody id="history-rows"></tbody>
+							</table>
+						</div>
+					</details>
+				</section>
+
+				<section class="panel mix" aria-labelledby="mix-title">
+					<header class="panel-header"><div><h2 id="mix-title">流量构成</h2><p>最近 24 小时</p></div></header>
+					<div class="ring" id="mix-ring" aria-hidden="true"><div><small>合计</small><strong id="mix-total">—</strong></div></div>
+					<dl class="mix-list">
+						<div><dt><i class="dot down" aria-hidden="true"></i>下载</dt><dd id="day-down">—</dd><dd id="pct-down" class="percent">—</dd></div>
+						<div><dt><i class="dot up" aria-hidden="true"></i>上传</dt><dd id="day-up">—</dd><dd id="pct-up" class="percent">—</dd></div>
+					</dl>
+				</section>
+			</div>
+
+			<section id="rankings" class="panel rankings" aria-labelledby="rank-title">
+				<header class="panel-header"><div><h2 id="rank-title">流量排行</h2><p>最近 1 小时 · 按采样流量统计</p></div></header>
+				<div class="rank-controls">
+					<div class="segments" id="dimensions" role="group" aria-label="排行维度">
+						<button type="button" data-dimension="0" aria-pressed="true">域名</button>
+						<button type="button" data-dimension="1" aria-pressed="false">目标 IP</button>
+						<button type="button" data-dimension="2" aria-pressed="false">客户端</button>
+						<button type="button" data-dimension="3" aria-pressed="false">代理策略</button>
+						<button type="button" data-dimension="4" aria-pressed="false">规则</button>
+					</div>
+					<label class="rank-search"><span class="sr-only">筛选当前排行</span><input type="search" id="rank-search" placeholder="筛选当前排行" autocomplete="off"></label>
+				</div>
+				<div class="table-scroll rank-scroll" role="region" aria-labelledby="rank-title" tabindex="0">
+					<table>
+						<caption class="sr-only">最近一小时的采样流量排行</caption>
+						<thead><tr><th scope="col" id="rank-name">域名</th><th scope="col" data-sort-header="down"><button class="sort" type="button" data-sort="down">下载</button></th><th scope="col" data-sort-header="up"><button class="sort" type="button" data-sort="up">上传</button></th><th scope="col" data-sort-header="total" aria-sort="descending"><button class="sort" type="button" data-sort="total">合计 <span aria-hidden="true">↓</span></button></th></tr></thead>
+						<tbody id="rank-rows"></tbody>
+					</table>
+				</div>
+				<p id="rank-info" class="rank-info"></p>
+			</section>
+			<footer class="page-footer"><span id="last-sample">等待首次采集</span><span id="poll-interval"></span></footer>
+		</main>
+	</div>
+</body>
+</html>

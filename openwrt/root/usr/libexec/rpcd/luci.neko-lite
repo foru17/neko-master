@@ -1,0 +1,34 @@
+#!/bin/sh
+
+case "$1" in
+	list)
+		printf '%s\n' '{"snapshot":{},"web":{},"launch":{}}'
+		;;
+	call)
+		IFS= read -r _ || true
+		case "$2" in
+			web)
+				if [ -r /var/run/neko-lite/web.json ]; then
+					cat /var/run/neko-lite/web.json
+				else
+					printf '%s\n' '{"message":"unavailable"}'
+				fi
+				;;
+			launch)
+				[ -r /var/run/neko-lite/web.json ] || { printf '%s\n' '{"message":"unavailable"}'; exit 0; }
+				exec /usr/sbin/neko-lite web-ticket
+				;;
+			snapshot)
+				if [ "$(uci -q get neko-lite.main.enabled)" != 1 ]; then
+					printf '%s\n' '{"status":"disabled"}'
+				elif [ -r /var/run/neko-lite/status.json ]; then
+					cat /var/run/neko-lite/status.json
+				else
+					printf '%s\n' '{"status":"stopped"}'
+				fi
+				;;
+			*) exit 1 ;;
+		esac
+		;;
+	*) exit 1 ;;
+esac

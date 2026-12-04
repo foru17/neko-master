@@ -1,0 +1,6 @@
+config collector 'main'
+	option enabled '0'
+	option port '9090'
+	option webport '3088'
+	option interval '5'
+	option persist '1'

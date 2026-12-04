@@ -1,0 +1,20 @@
+{
+	"admin/services/neko-lite": {
+		"title": "Neko Lite",
+		"order": 96,
+		"action": { "type": "firstchild" },
+		"depends": { "acl": ["luci-app-neko-lite-config"] }
+	},
+	"admin/services/neko-lite/launch": {
+		"title": "打开面板",
+		"order": 10,
+		"action": { "type": "view", "path": "neko-lite/launch" },
+		"depends": { "acl": ["luci-app-neko-lite-config"] }
+	},
+	"admin/services/neko-lite/config": {
+		"title": "采集设置",
+		"order": 20,
+		"action": { "type": "view", "path": "neko-lite/config" },
+		"depends": { "acl": ["luci-app-neko-lite-config"] }
+	}
+}
