@@ -404,6 +404,7 @@
     "copyAgentInstallScript": "复制安装脚本",
     "agentInstallScriptCopied": "安装脚本命令已复制",
     "agentInfoCopied": "Agent 信息已复制",
+    "agentQuickAddCopied": "快速添加命令已复制",
     "copyBackendId": "复制后端 ID",
     "copyAgentId": "复制 Agent 标识",
     "copy": "复制",

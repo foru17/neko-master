@@ -404,6 +404,7 @@
     "copyAgentInstallScript": "Копировать команду установки",
     "agentInstallScriptCopied": "Команда установки скопирована",
     "agentInfoCopied": "Данные агента скопированы",
+    "agentQuickAddCopied": "Команда быстрого добавления скопирована",
     "copyBackendId": "Копировать ID бэкенда",
     "copyAgentId": "Копировать ID агента",
     "copy": "Копировать",

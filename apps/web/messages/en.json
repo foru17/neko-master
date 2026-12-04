@@ -404,6 +404,7 @@
     "copyAgentInstallScript": "Copy Install Script",
     "agentInstallScriptCopied": "Install script command copied",
     "agentInfoCopied": "Agent info copied",
+    "agentQuickAddCopied": "Quick add command copied",
     "copyBackendId": "Copy backend ID",
     "copyAgentId": "Copy agent ID",
     "copy": "Copy",
