@@ -6,7 +6,17 @@
  */
 
 import type { StatsDatabase } from '../db/db.js';
+import { EventEmitter } from 'events';
 import type { AuthConfig, AuthVerifyResult, AuthState } from './auth.types.js';
+
+/**
+ * Fired after authentication is enabled or the token changes. The HTTP API and
+ * the WebSocket server each hold their own AuthService, so the change is
+ * published at module level for the WebSocket server to re-check its open
+ * connections.
+ */
+export const authChangeEvents = new EventEmitter();
+export const AUTH_CHANGED = 'changed';
 
 // Simple hash function for token storage
 async function hashToken(token: string): Promise<string> {
@@ -118,6 +128,7 @@ export class AuthService {
       enabled: true,
       tokenHash,
     });
+    authChangeEvents.emit(AUTH_CHANGED);
   }
 
   /**
@@ -142,6 +153,7 @@ export class AuthService {
     this.db.updateAuthConfig({
       tokenHash,
     });
+    authChangeEvents.emit(AUTH_CHANGED);
   }
 
   /**
