@@ -51,6 +51,7 @@ type counters struct {
 
 type stats struct {
 	geo        *countryLookup
+	details    *detailStore
 	history    []bucket
 	ranking    [rankCount]rankBucket
 	previous   map[string]counters
@@ -110,6 +111,7 @@ func (s *stats) record(current sample, now time.Time) (traffic, bool) {
 		*rank = rankBucket{at: at}
 	}
 	reset := current.total.Up < s.total.Up || current.total.Down < s.total.Down
+	var detailRows []detailRow
 	for _, conn := range current.connections {
 		if _, duplicate := newFlows[conn.ID]; duplicate {
 			continue
@@ -137,9 +139,18 @@ func (s *stats) record(current sample, now time.Time) (traffic, bool) {
 				newConnections++
 				counted = true
 			}
-			rank.record(conn.labels(s.geo), rankTally{moved, connections})
+			labels := conn.labels(s.geo)
+			amount := rankTally{moved, connections}
+			rank.record(labels, amount)
+			if s.details != nil {
+				detailRows = append(detailRows, detailRow{makeDetailKey(conn, labels), amount, now.Unix()})
+			}
 		}
 		newFlows[conn.ID] = counters{conn.Start, next, counted}
+	}
+	if s.details != nil {
+		s.details.record(at, now.Unix(), detailRows, current.active > maxTrackedFlows)
+		changed = changed || len(detailRows) > 0
 	}
 	if batch.volume() > 0 || newConnections > 0 {
 		if len(s.history) > 0 && s.history[len(s.history)-1].At == at {

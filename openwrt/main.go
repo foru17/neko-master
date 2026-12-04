@@ -70,18 +70,6 @@ func run(ctx context.Context, config settings) error {
 		return fmt.Errorf("create snapshot directory: %w", err)
 	}
 	defer os.Remove(config.runtime)
-	if config.webListen != "" {
-		if err := os.MkdirAll(filepath.Dir(config.webInfo), 0700); err != nil {
-			log.Printf("Web UI: %v", err)
-		} else {
-			stop, err := startWeb(config)
-			if err != nil {
-				log.Printf("Web UI: %v", err)
-			} else {
-				defer stop()
-			}
-		}
-	}
 	if config.history != "" {
 		if err := os.MkdirAll(filepath.Dir(config.history), 0700); err != nil {
 			return fmt.Errorf("create history directory: %w", err)
@@ -89,10 +77,13 @@ func run(ctx context.Context, config settings) error {
 	}
 	geo := openCountryLookup()
 	defer geo.close()
-	state := stats{geo: geo}
+	state := stats{geo: geo, details: &detailStore{}}
 	if config.history != "" {
 		if err := loadHistory(config, &state, time.Now()); err != nil {
 			log.Printf("history unavailable: %v", err)
+		}
+		if err := state.details.load(config.history+".details.gz", config.port, time.Now()); err != nil {
+			log.Printf("detail history unavailable: %v", err)
 		}
 	}
 
@@ -116,17 +107,34 @@ func run(ctx context.Context, config settings) error {
 		return fmt.Errorf("write initial snapshot: %w", err)
 	}
 
+	if config.webListen != "" {
+		if err := os.MkdirAll(filepath.Dir(config.webInfo), 0700); err != nil {
+			log.Printf("Web UI: %v", err)
+		} else {
+			stop, err := startWeb(config, state.details, source)
+			if err != nil {
+				log.Printf("Web UI: %v", err)
+			} else {
+				defer stop()
+			}
+		}
+	}
+
 	lastSave := time.Now()
 	dirty := false
 	save := func() {
 		if config.history == "" || !dirty {
 			return
 		}
-		if err := writeBounded(config.history, historyFile{config.port, state.history}, maxHistoryBytes, true); err != nil {
-			log.Printf("save history: %v", err)
-		} else {
-			dirty = false
+		historyErr := writeBounded(config.history, historyFile{config.port, state.history}, maxHistoryBytes, true)
+		detailErr := state.details.save(config.history+".details.gz", config.port)
+		if historyErr != nil {
+			log.Printf("save history: %v", historyErr)
 		}
+		if detailErr != nil {
+			log.Printf("save detail history: %v", detailErr)
+		}
+		dirty = historyErr != nil || detailErr != nil
 		lastSave = time.Now()
 	}
 	defer save()
@@ -134,6 +142,7 @@ func run(ctx context.Context, config settings) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
+		started := time.Now()
 		snapshot, err := source.collect(ctx)
 		if ctx.Err() != nil {
 			return nil
@@ -148,7 +157,8 @@ func run(ctx context.Context, config settings) error {
 			status, message = "error", err.Error()
 			changed = state.clearExpired(now)
 		}
-		dirty = dirty || changed
+		healthChanged := state.details.recordHealth(now, now.Sub(started), message)
+		dirty = dirty || changed || healthChanged
 		if now.Sub(lastSave) >= saveInterval {
 			save()
 		}

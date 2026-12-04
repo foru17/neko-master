@@ -572,5 +572,11 @@
     "noBackends": "暂无节点健康记录",
     "noBackendsHint": "系统每分钟自动检查所有已启用的后端节点，检查结果将在此处显示",
     "checkInterval": "系统每分钟记录一次健康检查结果，数据空缺表示采集服务中断"
+  },
+  "router": {
+    "samplingLimit": "此时间段的明细采样达到上限。",
+    "coverage": "明细采集始于 {date}",
+    "detailUnavailable": "暂时无法读取流量明细。",
+    "rangeUnavailable": "请选择过去 24 小时内的有效时间范围。"
   }
 }

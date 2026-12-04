@@ -8,7 +8,8 @@ export default defineConfig({
   resolve: { alias: {
     '@neko-master/shared': fileURLToPath(new URL('./src/shared/index.ts', import.meta.url)),
     '@': fileURLToPath(new URL('./src', import.meta.url)),
-    'next-intl': 'use-intl'
+    'next-intl': 'use-intl',
+    'next-themes': fileURLToPath(new URL('./src/lib/router-theme.ts', import.meta.url))
   }},
   esbuild: { jsx: 'automatic' },
   build: { outDir: 'dist', sourcemap: false }

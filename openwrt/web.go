@@ -39,9 +39,12 @@ type webAddress struct {
 }
 
 type webPanel struct {
-	key      []byte
-	host     string
-	snapshot string
+	key            []byte
+	host           string
+	snapshot       string
+	details        *detailStore
+	gateway        gateway
+	detailRequests chan struct{}
 
 	mu   sync.Mutex
 	used map[string]int64
@@ -167,7 +170,7 @@ func (p *webPanel) setCookie(w http.ResponseWriter, token string, age int) {
 }
 
 func (p *webPanel) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Cache-Control", "no-store")
@@ -206,6 +209,9 @@ func (p *webPanel) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.setCookie(w, token, int(sessionTime/time.Second))
 		w.WriteHeader(http.StatusNoContent)
+	case webPath + "api/details", webPath + "api/health",
+		webPath + "api/gateway/rules", webPath + "api/gateway/proxies", webPath + "api/gateway/providers":
+		p.serveDetails(w, r)
 	case webPath + "api/snapshot":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -245,7 +251,7 @@ func (p *webPanel) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func startWeb(config settings) (func(), error) {
+func startWeb(config settings, details *detailStore, source gateway) (func(), error) {
 	host, port, err := net.SplitHostPort(config.webListen)
 	ip := net.ParseIP(host)
 	number, portErr := strconv.Atoi(port)
@@ -260,7 +266,8 @@ func startWeb(config settings) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &webPanel{key: key, host: listener.Addr().String(), snapshot: config.runtime, used: make(map[string]int64)}
+	p := &webPanel{key: key, host: listener.Addr().String(), snapshot: config.runtime, used: make(map[string]int64),
+		details: details, gateway: source, detailRequests: make(chan struct{}, 2)}
 	if err := writeBounded(config.webInfo, webAddress{URL: "http://" + p.host + webPath}, 256, false); err != nil {
 		listener.Close()
 		return nil, err
@@ -268,7 +275,7 @@ func startWeb(config settings) (func(), error) {
 	server := &http.Server{
 		Handler:           http.HandlerFunc(p.serveHTTP),
 		ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second,
-		WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10,
+		WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10,
 	}
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

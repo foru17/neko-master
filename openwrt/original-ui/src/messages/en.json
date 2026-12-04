@@ -572,5 +572,11 @@
     "noBackends": "No health records yet",
     "noBackendsHint": "Health checks run automatically every minute for all enabled backends and will appear here",
     "checkInterval": "Health checks are recorded once per minute. Gaps indicate the collector service was interrupted."
+  },
+  "router": {
+    "samplingLimit": "Detailed samples reached their limit in this period.",
+    "coverage": "Detail collection started {date}",
+    "detailUnavailable": "Traffic details are temporarily unavailable.",
+    "rangeUnavailable": "Choose a valid range within the last 24 hours."
   }
 }

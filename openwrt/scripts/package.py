@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 import tarfile
 
 NAME = "luci-app-neko-lite"
-VERSION = "0.3.0-r3"
+VERSION = "0.4.0-r1"
 ROOT = Path(__file__).resolve().parents[1]
 CONF = "etc/config/neko-lite"
 BIN = "usr/sbin/neko-lite"
@@ -102,6 +102,8 @@ def package(target, binary, output):
     payload[BIN] = (binary.read_bytes(), 0o755)
     payload[CONF] = (payload[CONF][0], 0o600)
     payload["usr/share/doc/neko-lite/LICENSE"] = ((ROOT / "LICENSE").read_bytes(), 0o644)
+    notices = ROOT / "THIRD_PARTY_NOTICES.txt"
+    payload["usr/share/doc/neko-lite/THIRD_PARTY_NOTICES.txt"] = (notices.read_bytes(), 0o644)
     for name in EXECUTABLE:
         payload[name] = (payload[name][0], 0o755)
 

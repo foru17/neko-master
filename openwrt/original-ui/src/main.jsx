@@ -1,32 +1,39 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { IntlProvider, useTranslations } from 'use-intl';
-import { Activity, Globe, Link2, MapPin, Route, Server, Smartphone } from 'lucide-react';
+import { QueryClient, QueryClientProvider, keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Link2 } from 'lucide-react';
 import '@fontsource-variable/geist';
 import '@/app/globals.css';
 import zh from '@/messages/zh.json';
 import en from '@/messages/en.json';
-import { StatsCards } from '@/components/features/stats/stats-cards';
-import { TrafficTrendChart } from '@/components/features/stats/charts/trend-chart';
-import { CountryFlag } from '@/components/features/countries/country-flag';
-import { TopDomainsSimple } from '@/components/overview/top-domains-simple';
-import { TopProxiesSimple } from '@/components/overview/top-proxies-simple';
-import { TopCountriesSimple } from '@/components/overview/top-countries-simple';
+import { Content } from '@/app/[locale]/dashboard/components/content';
 import { RouterNavigation } from '@/components/layout/router-navigation';
 import { RouterHeader } from '@/components/layout/router-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatBytes } from '@/lib/utils';
-import { useCountryName } from '@/lib/i18n-country';
+import { dashboardData, detailData, resetRouterAPI } from '@/lib/router-api';
 
 const route = 'http://' + location.hostname + '/cgi-bin/luci/admin/services/neko-lite';
 const api = '/neko-lite/api/';
-const zero = { down: 0, up: 0 };
-const detailKinds = {
-  rules: [4, Route], domains: [0, Globe], countries: [5, MapPin],
-  proxies: [3, Server], devices: [2, Smartphone]
-};
-const rangeHours = { '30m': 0.5, '1h': 1, '24h': 24 };
-const fmtCount = (value, locale) => (value ?? 0).toLocaleString(locale);
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { gcTime: 60_000, staleTime: 8_000, retry: false, refetchOnWindowFocus: false },
+  },
+});
+const minutesByPreset = { '5m': 5, '30m': 30, '1h': 60, '24h': 24 * 60 };
+const minuteMs = 60_000;
+const retentionMs = 24 * 60 * minuteMs;
+
+function selectedRange(end, preset, customRange) {
+  if (preset === 'custom') return customRange;
+  const start = new Date(end);
+  if (preset === 'today') start.setHours(0, 0, 0, 0);
+  else start.setTime(end - minutesByPreset[preset] * minuteMs);
+  return {
+    start: new Date(Math.max(start.getTime(), end - retentionMs)).toISOString(),
+    end: new Date(end).toISOString(),
+  };
+}
 
 function pref(name, fallback) {
   try { return localStorage.getItem(name) ?? fallback; } catch { return fallback; }
@@ -36,155 +43,31 @@ function savePref(name, value) {
   try { localStorage.setItem(name, value); } catch {}
 }
 
-function ranked(data, index) {
-  return (data?.ranks?.[index] || []).map(({ label, down, up, connections }) => ({
-    label, totalDownload: down, totalUpload: up, totalConnections: connections || 0
-  }));
-}
-
-function windowBuckets(data, hours) {
-  const end = data?.updated ?? Date.now() / 1000;
-  const start = end - hours * 3600;
-  const step = data?.bucketSize || 300;
-  return (data?.history || []).filter(({ at }) => at + step > start && at <= end);
-}
-
-function overviewData(data, hours) {
-  const buckets = windowBuckets(data, hours);
-  const totals = buckets.reduce((sum, row) => ({
-    totalDownload: sum.totalDownload + row.down,
-    totalUpload: sum.totalUpload + row.up,
-    totalConnections: sum.totalConnections + (row.connections || 0)
-  }), { totalDownload: 0, totalUpload: 0, totalConnections: 0 });
-  return {
-    ...totals,
-    totalDomains: data?.rankCounts?.[0] || 0,
-    totalRules: data?.rankCounts?.[4] || 0,
-    topDomains: ranked(data, 0).map((entry) => ({ ...entry, domain: entry.label })),
-    proxyStats: ranked(data, 3).map((entry) => ({ ...entry, chain: entry.label })),
-    countryStats: ranked(data, 5).map((entry) => ({ ...entry, country: entry.label }))
-  };
-}
-
-function TrendAndRankings({ data, summary, hours, onNavigate, locale }) {
-  const [range, setRange] = useState('24h');
-  const [domainSort, setDomainSort] = useState('traffic');
-  const [proxySort, setProxySort] = useState('traffic');
-  const [countrySort, setCountrySort] = useState('traffic');
-  const options = Object.keys(rangeHours).filter((key) => rangeHours[key] <= hours);
-  const activeRange = options.includes(range) ? range : options.at(-1);
-  const points = useMemo(() => {
-    const buckets = windowBuckets(data, rangeHours[activeRange]);
-    const step = data?.bucketSize || 300;
-    const actual = new Map(buckets.map(row => [row.at, row]));
-    const rows = [];
-    const end = Math.floor((data?.updated || Date.now() / 1000) / step) * step;
-    if (buckets.length) {
-      for (let at = buckets[0].at; at <= end; at += step) {
-        const row = actual.get(at) || zero;
-        rows.push({time: new Date(at * 1000).toISOString(), upload: row.up, download: row.down});
-      }
-    }
-    return rows;
-  }, [data, activeRange]);
-  return <div className="space-y-6">
-    <div>
-      <TrafficTrendChart
-        data={points} granularity="minute" bucketMinutes={(data?.bucketSize || 300) / 60}
-        rangeEnd={new Date((data?.updated || Date.now() / 1000) * 1000).toISOString()}
-        timeRange={activeRange} timeRangeOptions={options} onTimeRangeChange={setRange}
-      />
-      <details className="mt-2 rounded-lg text-xs px-2 text-muted-foreground">
-        <summary className="cursor-pointer">{locale === 'zh' ? '趋势数据明细' : 'Trend data'}</summary>
-        <div className="max-h-64 overflow-auto" tabIndex={0} role="region" aria-label={locale === 'zh' ? '趋势数据明细' : 'Trend data'}>
-          <table className="w-full text-left">
-            <thead className="sticky top-0 bg-background"><tr><th scope="col">{locale === 'zh' ? '时间' : 'Time'}</th><th scope="col">{locale === 'zh' ? '下载' : 'Download'}</th><th scope="col">{locale === 'zh' ? '上传' : 'Upload'}</th></tr></thead>
-            <tbody>{points.map(row => <tr key={row.time}><th scope="row">{new Date(row.time).toLocaleString(locale)}</th><td>{formatBytes(row.download)}</td><td>{formatBytes(row.upload)}</td></tr>)}</tbody>
-          </table>
-        </div>
-      </details>
-    </div>
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <TopDomainsSimple domains={summary.topDomains} sortBy={domainSort} onSortChange={setDomainSort} onViewAll={() => onNavigate('domains')} />
-      <TopProxiesSimple proxies={summary.proxyStats} sortBy={proxySort} onSortChange={setProxySort} onViewAll={() => onNavigate('proxies')} />
-      <TopCountriesSimple countries={summary.countryStats} sortBy={countrySort} onSortChange={setCountrySort} onViewAll={() => onNavigate('countries')} />
-    </div>
-  </div>;
-}
-
-function Details({ tab, data, locale }) {
-  const nav = useTranslations('nav');
-  const name = useCountryName();
-  const [query, setQuery] = useState('');
-  const [by, setBy] = useState('traffic');
-  const [ascending, setAscending] = useState(false);
-  const [showIPs, setShowIPs] = useState(false);
-  const [index, Icon] = detailKinds[tab];
-  const labels = locale === 'zh'
-    ? { sample: '最近一小时的活跃连接采样', search: '筛选当前排行', down: '下载', up: '上传', connections: '连接数', traffic: '总流量', empty: '暂无符合条件的采样记录', host: '域名', ip: '目标 IP' }
-    : { sample: 'Connection samples from the last hour', search: 'Filter this ranking', down: 'Download', up: 'Upload', connections: 'Connections', traffic: 'Total', empty: 'No matching samples', host: 'Domains', ip: 'Destination IP' };
-  const visibleLabel = (entry) => tab === 'countries' ? name(entry.label, entry.label) : entry.label;
-  const score = (entry) => by === 'traffic' ? entry.totalDownload + entry.totalUpload : entry['total' + by[0].toUpperCase() + by.slice(1)];
-  const rows = ranked(data, showIPs ? 1 : index).filter(entry => visibleLabel(entry).toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => (score(a) - score(b)) * (ascending ? 1 : -1));
-  const order = key => {
-    setAscending(key === by ? !ascending : false);
-    setBy(key);
-  };
-  return <Card>
-    <CardHeader>
-      <div className="flex flex-wrap gap-2 items-center justify-between">
-        <div><CardTitle className="flex gap-2 items-center"><Icon className="size-5" />{nav(tab)}</CardTitle><p className="mt-2 text-xs text-muted-foreground">{labels.sample}</p></div>
-        <input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={event => setQuery(event.target.value)} className="h-9 max-w-full rounded-lg border bg-background px-3 text-sm" />
-      </div>
-      {tab === 'domains' && <div className="mt-3 flex gap-2">
-        <button className="rounded-lg px-3 py-1 bg-muted text-sm" aria-pressed={!showIPs} onClick={() => setShowIPs(false)}>{labels.host}</button>
-        <button className="rounded-lg px-3 py-1 bg-muted text-sm" aria-pressed={showIPs} onClick={() => setShowIPs(true)}>{labels.ip}</button>
-      </div>}
-    </CardHeader>
-    <CardContent>
-      <div className="overflow-x-auto max-w-full" role="region" aria-label={nav(tab)} tabIndex={0}>
-        <table className="w-full min-w-[440px] text-sm text-left">
-          <caption className="sr-only">{labels.sample}</caption>
-          <thead className="bg-muted/40">
-            <tr><th scope="col" className="px-3 py-2">{showIPs ? labels.ip : nav(tab)}</th>
-              {['down', 'up', 'connections', 'traffic'].map(kind => {
-                const key = {down:'download',up:'upload'}[kind] || kind;
-                return <th key={kind} scope="col" className="px-2 py-2 text-right" aria-sort={by === key ? ascending ? 'ascending' : 'descending' : undefined}>
-                  <button className="whitespace-nowrap px-1 py-1" onClick={() => order(key)}>{labels[kind]}{by === key ? ascending ? ' ↑' : ' ↓' : ''}</button>
-                </th>;
-              })}
-            </tr>
-          </thead>
-          <tbody className="tabular-nums">
-            {rows.map(row => <tr key={row.label} className="border-b last:border-0">
-              <th scope="row" className="px-3 py-3 font-medium wrap-anywhere">{tab === 'countries' && <CountryFlag country={row.label} className="mr-2 inline-block" />}{visibleLabel(row)}</th>
-              <td className="text-right px-2 whitespace-nowrap text-blue-600 dark:text-blue-400">{formatBytes(row.totalDownload)}</td>
-              <td className="text-right px-2 whitespace-nowrap text-purple-600 dark:text-purple-400">{formatBytes(row.totalUpload)}</td>
-              <td className="text-right px-2 whitespace-nowrap">{fmtCount(row.totalConnections, locale)}</td>
-              <td className="text-right px-2 font-semibold whitespace-nowrap">{formatBytes(row.totalUpload + row.totalDownload)}</td>
-            </tr>)}
-            {!rows.length && <tr><td colSpan={5} className="text-center px-3 py-8 text-muted-foreground">{labels.empty}</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </CardContent>
-  </Card>;
-}
-
-function Health({ data, locale }) {
-  const nav = useTranslations('nav');
-  const zhLocale = locale === 'zh';
-  return <Card>
-    <CardHeader><CardTitle className="flex gap-2 items-center"><Activity className="size-5" />{nav('health')}</CardTitle></CardHeader>
-    <CardContent>
-      <dl className="grid sm:grid-cols-3 gap-4">
-        <div><dt className="text-muted-foreground text-xs">{zhLocale ? '采集状态' : 'Collector status'}</dt><dd>{data?.status === 'ready' ? (zhLocale ? '正常' : 'Ready') : (zhLocale ? '待检查' : 'Check collector')}</dd></div>
-        <div><dt className="text-muted-foreground text-xs">{zhLocale ? '活跃连接' : 'Active connections'}</dt><dd>{fmtCount(data?.active, locale)}</dd></div>
-        <div><dt className="text-muted-foreground text-xs">{zhLocale ? '最近一次采集' : 'Last successful sample'}</dt><dd>{data?.lastOK ? new Date(data.lastOK * 1000).toLocaleString(locale) : '—'}</dd></div>
-      </dl>
-    </CardContent>
-  </Card>;
+function Dashboard({ tab, snapshot, range, preset, refresh, onNavigate, locale }) {
+  const t = useTranslations('router');
+  const details = useQuery({
+    queryKey: ['router-details', range],
+    queryFn: () => detailData(range),
+    placeholderData: keepPreviousData,
+  });
+  const summary = useMemo(() => dashboardData(details.data, snapshot, range), [details.data, snapshot, range]);
+  const coverage = details.data?.since;
+  const limited = !!details.data?.partial || !!coverage && coverage * 1000 > Date.parse(range.start) + 60_000;
+  return <>
+    {limited && <p className="mb-3 text-xs text-muted-foreground" role="status">
+      {details.data.partial
+        ? t('samplingLimit')
+        : t('coverage', { date: new Date(coverage * 1000).toLocaleString(locale) })}
+    </p>}
+    {details.isError && <p className="mb-3 text-sm text-destructive" role="status">
+      {t('detailUnavailable')}
+    </p>}
+    <Content activeTab={tab} data={details.data || tab === 'overview' ? summary : null}
+      countryData={summary.countryStats} error={null} timeRange={range} timePreset={preset}
+      autoRefresh={refresh} activeBackendId={1} backendStatus={snapshot?.status === 'ready' ? 'healthy' : 'unhealthy'}
+      liveRate={{ download: snapshot.rate?.down ?? null, upload: snapshot.rate?.up ?? null }}
+      onNavigate={onNavigate} />
+  </>;
 }
 
 function App() {
@@ -194,9 +77,11 @@ function App() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [tab, setTab] = useState('overview');
-  const [hours, setHours] = useState(24);
+  const [period, setPeriod] = useState({ preset: '24h', custom: null });
+  const end = Math.floor((data?.updated ? data.updated * 1000 : Date.now()) / minuteMs) * minuteMs;
+  const range = useMemo(() => selectedRange(end, period.preset, period.custom), [end, period]);
+  const retainedSince = useMemo(() => new Date(end - retentionMs), [end]);
   const [refresh, setRefresh] = useState(true);
-  const summary = useMemo(() => overviewData(data, hours), [data, hours]);
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
     document.documentElement.classList.toggle('dark', dark);
@@ -208,6 +93,8 @@ function App() {
     try {
       const response = await fetch(api + 'snapshot', {signal, cache:'no-store'});
       if (response.status === 401) {
+        queryClient.clear();
+        resetRouterAPI();
         setMode('login');
         return;
       }
@@ -241,11 +128,19 @@ function App() {
       return;
     const stop = new AbortController();
     let running = false;
+    let lastDetails = Date.now();
     const id = setInterval(async () => {
       if (document.hidden || running)
         return;
       running = true;
       await load(stop.signal);
+      if (!stop.signal.aborted && Date.now() - lastDetails > 15_000) {
+        lastDetails = Date.now();
+        void queryClient.invalidateQueries({
+          predicate: ({ queryKey }) => !['gatewayProviders', 'gatewayProxies', 'backendHealthHistory'].includes(queryKey[0])
+            && queryKey[1] !== 'gateway',
+        });
+      }
       running = false;
     }, 5000);
     return () => { clearInterval(id); stop.abort(); };
@@ -256,8 +151,11 @@ function App() {
   };
   const logout = async () => {
     const result = await fetch(api + 'logout', {method:'POST'}).catch(() => null);
-    if (result?.ok)
+    if (result?.ok) {
       setMode('login');
+      queryClient.clear();
+      resetRouterAPI();
+    }
   };
   const translated = locale === 'zh';
   if (mode !== 'ready') {
@@ -276,24 +174,17 @@ function App() {
     <div className="flex min-h-screen bg-background">
       <RouterNavigation active={tab} onNavigate={navigate} ready={data?.status === 'ready'} settingsURL={route + '/config'} />
       <main className="flex-1 min-w-0 lg:ml-0">
-        <RouterHeader status={data?.status} hours={hours} onHours={setHours} refresh={refresh} onRefresh={() => setRefresh(!refresh)}
+        <RouterHeader status={data?.status} range={range} retainedSince={retainedSince}
+          onRangeChange={(custom, preset) => setPeriod({ preset, custom })} refresh={refresh} onRefresh={() => setRefresh(!refresh)}
           dark={dark} onTheme={() => { setDark(!dark); savePref('neko-theme', dark ? 'light' : 'dark'); }}
           locale={locale} onLanguage={() => { const next = translated ? 'en' : 'zh'; setLocale(next); savePref('neko-language', next); }} onLogout={logout} />
         <div className="p-4 lg:p-6 pb-24 lg:pb-6 max-w-7xl mx-auto">
           {loadError && <p className="mb-4 text-sm text-destructive" role="status">{translated ? '暂时无法刷新数据。' : 'Live data is temporarily unavailable.'}</p>}
-          {tab === 'overview' ? <div className="space-y-6">
-            <StatsCards data={summary} backendStatus={data?.status === 'ready' ? 'healthy' : 'unhealthy'}
-              rate={refresh ? { download:data?.rate?.down ?? null, upload:data?.rate?.up ?? null } : undefined} />
-            <TrendAndRankings data={data} summary={summary} hours={hours} onNavigate={navigate} locale={locale} />
-            <p className="text-xs text-muted-foreground">
-              {translated ? '连接数为采样计数；域名、规则与热门排行覆盖最近一小时。' : 'Connections are sampled; domain and rule counts and top lists cover the last hour.'}
-            </p>
-          </div> : tab === 'health' ? <Health data={data} locale={locale} /> :
-            <Details key={tab} tab={tab} data={data} locale={locale} />}
+          <Dashboard tab={tab} snapshot={data} range={range} preset={period.preset} refresh={refresh} onNavigate={navigate} locale={locale} />
         </div>
       </main>
     </div>
   </IntlProvider>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<QueryClientProvider client={queryClient}><App /></QueryClientProvider>);
