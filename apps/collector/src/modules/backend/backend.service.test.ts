@@ -96,7 +96,8 @@ describe('BackendService backend URL validation', () => {
     'http://127.0.0.1:8123/?query=SELECT+1#',
     'http://127.0.0.1:9090/#x',
     'http://127.0.0.1:9090/?a=1',
-    'http://user:pass@127.0.0.1:9090',
+    'http://127.0.0.1:9090/?',
+    'http://127.0.0.1:9090/#',
   ])('rejects %s on create', (url) => {
     expect(() => service.createBackend({ name: 'x', url, token: '' })).toThrow();
   });
@@ -106,6 +107,7 @@ describe('BackendService backend URL validation', () => {
     'ws://127.0.0.1:9090/connections',
     'https://gw.example.com/clash/',
     'agent://home',
+    'ws://user:pass@127.0.0.1:9090/connections',
   ])('accepts %s', (url) => {
     expect(() => service.createBackend({ name: url, url, token: '' })).not.toThrow();
   });

@@ -221,7 +221,9 @@ export class StatsWebSocketServer {
   }
 
   private readonly onAuthChanged = () => {
-    void this.revalidateClients();
+    this.revalidateClients().catch((error: unknown) => {
+      console.error('[WebSocket] Failed to re-check connections after an auth change:', error);
+    });
   };
 
   /**
@@ -251,9 +253,9 @@ export class StatsWebSocketServer {
    */
   private applyShowcaseWindow(range: ClientRange): ClientRange {
     if (!this.authService.isShowcaseMode()) return range;
-    const nowMs = Date.now();
-    // Floor to the minute so cache keys stay stable within a minute.
-    const minStartMs = Math.floor((nowMs - SHOWCASE_WINDOW_MS) / 60000) * 60000;
+    // Floor generated bounds to the minute so cache keys stay stable within a minute.
+    const nowMs = Math.floor(Date.now() / 60000) * 60000;
+    const minStartMs = nowMs - SHOWCASE_WINDOW_MS;
     const minStart = new Date(minStartMs).toISOString();
     if (!range.start && !range.end) {
       return { start: minStart, end: new Date(nowMs + 86400000).toISOString() };

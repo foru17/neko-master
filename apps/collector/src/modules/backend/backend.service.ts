@@ -318,13 +318,10 @@ export class BackendService {
       throw new Error(`Unsupported backend URL scheme '${parsed.protocol}'. Allowed: http, https, ws, wss, agent`);
     }
     // API paths are appended to the URL, so a query string or fragment would
-    // change which endpoint is requested; credentials in the URL are rejected
-    // by fetch anyway. Gateway secrets go in the token field.
-    if (parsed.search || parsed.hash || url.includes('#')) {
+    // change which endpoint is requested. (A bare "?" or "#" parses to an
+    // empty search/hash, hence the raw check.)
+    if (parsed.search || parsed.hash || url.includes('?') || url.includes('#')) {
       throw new Error('Backend URL must not contain a query string or fragment');
-    }
-    if (parsed.username || parsed.password) {
-      throw new Error('Backend URL must not contain credentials; use the token field');
     }
   }
 
@@ -398,6 +395,9 @@ export class BackendService {
    * Delete a backend
    */
   async deleteBackend(id: number): Promise<{ message: string }> {
+    // Reset runtime state first so in-flight flushes stop before the slow
+    // ClickHouse delete; it is signalled again once the data is gone.
+    this.onBackendDataCleared?.(id);
     await this.clearClickHouseBackendData(id);
     this.db.deleteBackend(id);
     this.realtimeStore.clearBackend(id);
@@ -450,6 +450,9 @@ export class BackendService {
    * Clear all data for a specific backend
    */
   async clearBackendData(id: number): Promise<{ message: string }> {
+    // Reset runtime state first so in-flight flushes stop before the slow
+    // ClickHouse delete; it is signalled again once the data is gone.
+    this.onBackendDataCleared?.(id);
     await this.clearClickHouseBackendData(id);
     this.db.deleteBackendData(id);
     this.db.repos.health.deleteByBackend(id);

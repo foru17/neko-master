@@ -63,7 +63,14 @@ describe('StatsWebSocketServer showcase window', () => {
     expect(server.applyShowcaseWindow({
       start: '2026-11-01T00:00:00.000Z',
       end: '2026-11-02T00:00:00.000Z',
-    })).toEqual({ start: dayAgo, end: now.toISOString() });
+    })).toEqual({ start: dayAgo, end: '2026-12-04T12:00:00.000Z' });
+  });
+
+  it('returns the same window within a minute so cache keys stay stable', () => {
+    vi.stubEnv('SHOWCASE_SITE_MODE', 'true');
+    const first = server.applyShowcaseWindow({});
+    vi.setSystemTime(new Date('2026-12-04T12:00:59.000Z'));
+    expect(server.applyShowcaseWindow({})).toEqual(first);
   });
 
   it('keeps a range already inside the window', () => {
@@ -108,6 +115,18 @@ describe('StatsWebSocketServer auth changes', () => {
     expect(stale.close).toHaveBeenCalledWith(4003, 'Invalid token');
     expect(fresh.close).not.toHaveBeenCalled();
     expect((server as unknown as Internals).clients.size).toBe(1);
+  });
+
+  it('drops stale connections when the token is rotated through the auth service', async () => {
+    await auth.enableAuth('first123');
+    const stale = fakeClient(server, 'first123');
+    server.start();
+    try {
+      await auth.updateToken('second456');
+      await vi.waitFor(() => expect(stale.close).toHaveBeenCalledWith(4003, 'Invalid token'));
+    } finally {
+      server.stop();
+    }
   });
 
   it('does nothing while auth is off', async () => {
