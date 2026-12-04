@@ -14,4 +14,4 @@ Reusable workflows are packaged as skills in [`.claude/skills/`](./.claude/skill
 ## UI 基准
 
 - 基准 = 上一个已发布的 Docker 镜像（`foru17/neko-master:<上一版本>`），与候选镜像并排起容器、灌同一份种子数据后对比。
-- 最近一次登记：v1.4.1（2026-10-09，报告在本地 `.ui-acceptance/2026-10-09/REPORT.md`）。
+- 最近一次登记：v1.4.5（2026-12-04，对比基准 1c789a1 = v1.4.4 + #107，报告在本地 `.ui-acceptance/2026-12-04/REPORT.md`）。
