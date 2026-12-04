@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,9 +53,12 @@ type healthPoint struct {
 }
 
 type detailsResponse struct {
-	Rows    []detailRow `json:"rows"`
-	Since   int64       `json:"since"`
-	Partial bool        `json:"partial"`
+	Rows               []detailRow `json:"rows"`
+	History            []bucket    `json:"history,omitempty"`
+	HistoryBefore      int64       `json:"historyBefore,omitempty"`
+	ArchiveUnavailable bool        `json:"archiveUnavailable,omitempty"`
+	Since              int64       `json:"since"`
+	Partial            bool        `json:"partial"`
 }
 
 type detailStore struct {
@@ -141,7 +147,7 @@ func (d *detailStore) query(start, end int64) detailsResponse {
 	result := detailsResponse{Since: d.since, Rows: []detailRow{}}
 	merged := make(map[detailKey]detailRow)
 	for _, b := range d.buckets {
-		if b.at+bucketSeconds <= start || b.at > end {
+		if start > end || b.at+bucketSeconds <= start || b.at > end {
 			continue
 		}
 		result.Partial = result.Partial || b.partial
@@ -189,9 +195,12 @@ func (d *detailStore) healthHistory() []healthPoint {
 }
 
 type detailDiskBucket struct {
-	At      int64       `json:"at"`
-	Rows    []detailRow `json:"rows"`
-	Partial bool        `json:"partial,omitempty"`
+	At                 int64       `json:"at"`
+	Rows               []detailRow `json:"rows"`
+	History            []bucket    `json:"history,omitempty"`
+	HistoryBefore      int64       `json:"historyBefore,omitempty"`
+	ArchiveUnavailable bool        `json:"archiveUnavailable,omitempty"`
+	Partial            bool        `json:"partial,omitempty"`
 }
 
 type detailDisk struct {
@@ -214,9 +223,10 @@ func (w *detailLimitWriter) Write(p []byte) (int, error) {
 	return w.writer.Write(p)
 }
 
-// Saving is called by the collector, the sole writer. Web handlers only read.
-func (d *detailStore) save(path string, port int) error {
-	saved := detailDisk{Port: port, Since: d.since, Health: d.health}
+func (d *detailStore) disk(port int) detailDisk {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	saved := detailDisk{Port: port, Since: d.since, Health: slices.Clone(d.health)}
 	for _, b := range d.buckets {
 		entry := detailDiskBucket{At: b.at, Partial: b.partial}
 		for _, row := range b.rows {
@@ -224,6 +234,12 @@ func (d *detailStore) save(path string, port int) error {
 		}
 		saved.Buckets = append(saved.Buckets, entry)
 	}
+	return saved
+}
+
+// Retained for round-trip compatibility with the original data file.
+func (d *detailStore) save(path string, port int) error {
+	saved := d.disk(port)
 	tmp := path + ".new"
 	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 	if err != nil {
@@ -253,8 +269,12 @@ func (d *detailStore) save(path string, port int) error {
 }
 
 func (d *detailStore) load(path string, port int, now time.Time) error {
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	return d.read(os.DirFS(filepath.Dir(path)), filepath.Base(path), port, now)
+}
+
+func (d *detailStore) read(source fs.FS, name string, port int, now time.Time) error {
+	file, err := source.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -323,4 +343,56 @@ func writeDetailRows[T any](out io.Writer, prefix, suffix string, rows []T) erro
 	}
 	_, err := io.WriteString(out, suffix)
 	return err
+}
+
+// Merge a recovered checkpoint with samples taken while storage was unavailable.
+func (d *detailStore) mergeRecent(old *detailStore, now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	byTime := make(map[int64]detailBucket, len(old.buckets)+len(d.buckets))
+	for _, entry := range old.buckets {
+		byTime[entry.at] = entry
+	}
+	for _, entry := range d.buckets {
+		record, exists := byTime[entry.at]
+		if !exists {
+			byTime[entry.at] = entry
+			continue
+		}
+		record.partial = record.partial || entry.partial
+		for key, row := range entry.rows {
+			prev, found := record.rows[key]
+			if !found && len(record.rows) >= maxRowsPerBucket {
+				record.partial = true
+				continue
+			}
+			row.rankTally = row.rankTally.add(prev.rankTally)
+			row.Seen = max(row.Seen, prev.Seen)
+			record.rows[key] = row
+		}
+		byTime[entry.at] = record
+	}
+	d.buckets = d.buckets[:0]
+	d.rows = 0
+	for _, entry := range byTime {
+		d.buckets = append(d.buckets, entry)
+		d.rows += len(entry.rows)
+	}
+	sort.Slice(d.buckets, func(i, j int) bool { return d.buckets[i].at < d.buckets[j].at })
+	if d.since == 0 || old.since != 0 && old.since < d.since {
+		d.since = old.since
+	}
+	d.trim(bucketAt(now))
+
+	health := make(map[int64]healthPoint)
+	for _, point := range append(old.health, d.health...) {
+		if point.Time >= now.Add(-24*time.Hour).UnixMilli() && point.Time <= now.UnixMilli() {
+			health[point.Time] = point
+		}
+	}
+	d.health = d.health[:0]
+	for _, point := range health {
+		d.health = append(d.health, point)
+	}
+	sort.Slice(d.health, func(i, j int) bool { return d.health[i].Time < d.health[j].Time })
 }

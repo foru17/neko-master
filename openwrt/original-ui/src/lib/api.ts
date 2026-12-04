@@ -45,7 +45,7 @@ export interface GatewayRulesResponse {
 export { api } from "./router-api";
 
 export function getPresetTimeRange(
-  preset: "1m" | "5m" | "15m" | "30m" | "1h" | "7d" | "30d" | "24h" | "today",
+  preset: "1m" | "5m" | "15m" | "30m" | "1h" | "7d" | "30d" | "60d" | "90d" | "24h" | "today",
 ): TimeRange {
   const now = new Date();
   const end = new Date(now);
@@ -87,8 +87,9 @@ export function getPresetTimeRange(
       start.setDate(start.getDate() - 7);
       break;
     case '30d':
-      start = new Date(end);
-      start.setDate(start.getDate() - 30);
+    case '60d':
+    case '90d':
+      start = new Date(end.getTime() - parseInt(preset, 10) * 86400000);
       break;
     case '24h':
       start = new Date(end);

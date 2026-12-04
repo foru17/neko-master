@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -26,13 +27,16 @@ const (
 )
 
 type settings struct {
-	port      int
-	interval  int
-	runtime   string
-	history   string
-	webListen string
-	webInfo   string
-	webKey    string
+	port          int
+	interval      int
+	runtime       string
+	history       string
+	historyMount  string
+	retentionDays int
+	storageMiB    int
+	webListen     string
+	webInfo       string
+	webKey        string
 }
 
 type historyFile struct {
@@ -50,6 +54,9 @@ func main() {
 	flag.IntVar(&config.interval, "interval", 5, "poll interval in seconds (2–60)")
 	flag.StringVar(&config.runtime, "snapshot", "/var/run/neko-lite/status.json", "LuCI snapshot path")
 	flag.StringVar(&config.history, "history", "", "persistent history path; empty to keep history in memory")
+	flag.StringVar(&config.historyMount, "history-mount", "", "required mount point containing the history folder")
+	flag.IntVar(&config.retentionDays, "retention-days", 1, "maximum number of retained days (1–90)")
+	flag.IntVar(&config.storageMiB, "storage-mib", defaultStorageMiB, "maximum combined history file size in MiB")
 	flag.StringVar(&config.webListen, "web-listen", "", "independent Web UI listener (LAN IPv4:port)")
 	flag.StringVar(&config.webInfo, "web-info", webInfo, "LuCI Web UI address file")
 	flag.StringVar(&config.webKey, "web-key", webKey, "Web UI authentication key file")
@@ -70,20 +77,27 @@ func run(ctx context.Context, config settings) error {
 		return fmt.Errorf("create snapshot directory: %w", err)
 	}
 	defer os.Remove(config.runtime)
-	if config.history != "" {
-		if err := os.MkdirAll(filepath.Dir(config.history), 0700); err != nil {
-			return fmt.Errorf("create history directory: %w", err)
-		}
+	storage, err := newHistoryStorage(config)
+	if err != nil {
+		return err
 	}
 	geo := openCountryLookup()
 	defer geo.close()
-	state := stats{geo: geo, details: &detailStore{}}
-	if config.history != "" {
-		if err := loadHistory(config, &state, time.Now()); err != nil {
-			log.Printf("history unavailable: %v", err)
+	state := stats{geo: geo, details: &detailStore{}, retentionDays: 1}
+	if storage != nil {
+		state.retentionDays = storage.days
+		state.storageStatus = "ready"
+		root, err := storage.open(true)
+		if err == nil {
+			err = storage.recover(root, &state, time.Now())
+			if err == nil {
+				err = storage.prune(root, time.Now(), 0, "")
+			}
+			root.Close()
 		}
-		if err := state.details.load(config.history+".details.gz", config.port, time.Now()); err != nil {
-			log.Printf("detail history unavailable: %v", err)
+		if err != nil {
+			state.storageStatus = "unavailable"
+			log.Printf("history storage: %v", err)
 		}
 	}
 
@@ -111,7 +125,7 @@ func run(ctx context.Context, config settings) error {
 		if err := os.MkdirAll(filepath.Dir(config.webInfo), 0700); err != nil {
 			log.Printf("Web UI: %v", err)
 		} else {
-			stop, err := startWeb(config, state.details, source)
+			stop, err := startWeb(config, state.details, storage, source)
 			if err != nil {
 				log.Printf("Web UI: %v", err)
 			} else {
@@ -123,19 +137,18 @@ func run(ctx context.Context, config settings) error {
 	lastSave := time.Now()
 	dirty := false
 	save := func() {
-		if config.history == "" || !dirty {
+		if storage == nil || !dirty {
 			return
 		}
-		historyErr := writeBounded(config.history, historyFile{config.port, state.history}, maxHistoryBytes, true)
-		detailErr := state.details.save(config.history+".details.gz", config.port)
-		if historyErr != nil {
-			log.Printf("save history: %v", historyErr)
-		}
-		if detailErr != nil {
-			log.Printf("save detail history: %v", detailErr)
-		}
-		dirty = historyErr != nil || detailErr != nil
 		lastSave = time.Now()
+		err := storage.save(&state, lastSave)
+		dirty = err != nil
+		if err != nil {
+			state.storageStatus = "unavailable"
+			log.Printf("save history: %v", err)
+		} else {
+			state.storageStatus = "ready"
+		}
 	}
 	defer save()
 
@@ -159,7 +172,11 @@ func run(ctx context.Context, config settings) error {
 		}
 		healthChanged := state.details.recordHealth(now, now.Sub(started), message)
 		dirty = dirty || changed || healthChanged
-		if now.Sub(lastSave) >= saveInterval {
+		saveAfter := saveInterval
+		if state.storageStatus == "unavailable" {
+			saveAfter = time.Minute
+		}
+		if now.Sub(lastSave) >= saveAfter {
 			save()
 		}
 		if err := writeBounded(config.runtime, state.view(now, status, message, config.interval, snapshot.active, rate), maxDashboardBytes, false); err != nil {
@@ -174,8 +191,12 @@ func run(ctx context.Context, config settings) error {
 }
 
 func loadHistory(config settings, state *stats, now time.Time) error {
-	file, err := os.Open(config.history)
-	if errors.Is(err, os.ErrNotExist) {
+	return readHistory(os.DirFS(filepath.Dir(config.history)), filepath.Base(config.history), config.port, state, now)
+}
+
+func readHistory(source fs.FS, name string, port int, state *stats, now time.Time) error {
+	file, err := source.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
@@ -193,7 +214,7 @@ func loadHistory(config settings, state *stats, now time.Time) error {
 	if err := json.Unmarshal(encoded, &saved); err != nil {
 		return err
 	}
-	if saved.Port != config.port {
+	if saved.Port != port {
 		return nil
 	}
 	if len(saved.Buckets) > historyCount {

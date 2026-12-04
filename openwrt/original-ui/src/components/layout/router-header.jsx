@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { TimeRangePicker } from '@/components/common/time-range-picker';
 import { Globe, LogOut, Moon, RefreshCw, Server, Sun, Radio } from 'lucide-react';
 
-export function RouterHeader({ status, range, retainedSince, onRangeChange, refresh, onRefresh, dark, onTheme, onLanguage, onLogout, locale }) {
+export function RouterHeader({ status, range, retainedSince, retentionDays, onRangeChange, refresh, onRefresh, dark, onTheme, onLanguage, onLogout, locale }) {
   const dashboard = useTranslations('dashboard');
   const healthy = status === 'ready';
   const statusClass = healthy
@@ -26,7 +26,7 @@ export function RouterHeader({ status, range, retainedSince, onRangeChange, refr
           className={'size-9 rounded-full ' + (refresh ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}>
           <RefreshCw className="size-4" />
         </Button>
-        <TimeRangePicker value={range} onChange={onRangeChange} retainedSince={retainedSince} />
+        <TimeRangePicker value={range} onChange={onRangeChange} retainedSince={retainedSince} retentionDays={retentionDays} />
         <Button variant="ghost" size="icon" className="size-8 sm:size-9" aria-label={language} title={language} onClick={onLanguage}><Globe className="size-4" /></Button>
         <Button variant="ghost" size="icon" className="size-8 sm:size-9" aria-label={locale === 'zh' ? '深色模式' : 'Dark mode'} aria-pressed={dark} onClick={onTheme}>{dark ? <Moon className="size-4" /> : <Sun className="size-4" />}</Button>
         <Button variant="ghost" size="icon" className="hidden sm:inline-flex size-9 text-muted-foreground" aria-label={dashboard('logout')} onClick={onLogout}><LogOut className="size-4" /></Button>

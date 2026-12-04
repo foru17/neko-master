@@ -70,6 +70,8 @@
       "24h": "24h",
       "7d": "7d",
       "30d": "30d",
+      "60d": "60d",
+      "90d": "90d",
       "today": "今天"
     }
   },
@@ -577,6 +579,8 @@
     "samplingLimit": "此时间段的明细采样达到上限。",
     "coverage": "明细采集始于 {date}",
     "detailUnavailable": "暂时无法读取流量明细。",
-    "rangeUnavailable": "请选择过去 24 小时内的有效时间范围。"
+    "rangeUnavailable": "请选择过去 {days} 天内的有效时间范围。",
+    "storageUnavailable": "历史存储暂不可用，实时采集继续运行。请检查挂载点、写入权限及剩余空间。",
+    "hourlyArchive": "较早的历史按小时汇总。"
   }
 }

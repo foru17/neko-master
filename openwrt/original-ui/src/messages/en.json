@@ -70,6 +70,8 @@
       "24h": "24h",
       "7d": "7d",
       "30d": "30d",
+      "60d": "60d",
+      "90d": "90d",
       "today": "Today"
     }
   },
@@ -577,6 +579,8 @@
     "samplingLimit": "Detailed samples reached their limit in this period.",
     "coverage": "Detail collection started {date}",
     "detailUnavailable": "Traffic details are temporarily unavailable.",
-    "rangeUnavailable": "Choose a valid range within the last 24 hours."
+    "rangeUnavailable": "Choose a valid range within the last {days} days.",
+    "storageUnavailable": "History storage is unavailable. Live collection continues. Check the mount, permissions, and free space.",
+    "hourlyArchive": "Older history is aggregated by the hour."
   }
 }

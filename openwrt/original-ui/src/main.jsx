@@ -20,17 +20,21 @@ const queryClient = new QueryClient({
     queries: { gcTime: 60_000, staleTime: 8_000, retry: false, refetchOnWindowFocus: false },
   },
 });
-const minutesByPreset = { '5m': 5, '30m': 30, '1h': 60, '24h': 24 * 60 };
+const minutesByPreset = { '5m': 5, '30m': 30, '1h': 60, '24h': 24 * 60, '7d': 7 * 1440, '30d': 30 * 1440, '60d': 60 * 1440, '90d': 90 * 1440 };
 const minuteMs = 60_000;
-const retentionMs = 24 * 60 * minuteMs;
+const dayMs = 1440 * minuteMs;
 
-function selectedRange(end, preset, customRange) {
-  if (preset === 'custom') return customRange;
+function selectedRange(end, preset, customRange, retentionDays) {
+  const retainedSince = end - retentionDays * dayMs;
+  if (preset === 'custom') {
+    if (Date.parse(customRange.end) < retainedSince) return customRange;
+    return { ...customRange, start: new Date(Math.max(retainedSince, Date.parse(customRange.start))).toISOString() };
+  }
   const start = new Date(end);
   if (preset === 'today') start.setHours(0, 0, 0, 0);
   else start.setTime(end - minutesByPreset[preset] * minuteMs);
   return {
-    start: new Date(Math.max(start.getTime(), end - retentionMs)).toISOString(),
+    start: new Date(Math.max(start.getTime(), retainedSince)).toISOString(),
     end: new Date(end).toISOString(),
   };
 }
@@ -54,6 +58,9 @@ function Dashboard({ tab, snapshot, range, preset, refresh, onNavigate, locale }
   const coverage = details.data?.since;
   const limited = !!details.data?.partial || !!coverage && coverage * 1000 > Date.parse(range.start) + 60_000;
   return <>
+    {(snapshot.storageStatus === 'unavailable' || details.data?.archiveUnavailable) &&
+      <p className="mb-3 text-sm text-destructive" role="status">{t('storageUnavailable')}</p>}
+    {details.data?.historyBefore && <p className="mb-3 text-xs text-muted-foreground">{t('hourlyArchive')}</p>}
     {limited && <p className="mb-3 text-xs text-muted-foreground" role="status">
       {details.data.partial
         ? t('samplingLimit')
@@ -79,8 +86,9 @@ function App() {
   const [tab, setTab] = useState('overview');
   const [period, setPeriod] = useState({ preset: '24h', custom: null });
   const end = Math.floor((data?.updated ? data.updated * 1000 : Date.now()) / minuteMs) * minuteMs;
-  const range = useMemo(() => selectedRange(end, period.preset, period.custom), [end, period]);
-  const retainedSince = useMemo(() => new Date(end - retentionMs), [end]);
+  const retentionDays = data?.retentionDays || 1;
+  const range = useMemo(() => selectedRange(end, period.preset, period.custom, retentionDays), [end, period, retentionDays]);
+  const retainedSince = useMemo(() => new Date(end - retentionDays * dayMs), [end, retentionDays]);
   const [refresh, setRefresh] = useState(true);
   useEffect(() => {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
@@ -174,7 +182,7 @@ function App() {
     <div className="flex min-h-screen bg-background">
       <RouterNavigation active={tab} onNavigate={navigate} ready={data?.status === 'ready'} settingsURL={route + '/config'} />
       <main className="flex-1 min-w-0 lg:ml-0">
-        <RouterHeader status={data?.status} range={range} retainedSince={retainedSince}
+        <RouterHeader status={data?.status} range={range} retainedSince={retainedSince} retentionDays={retentionDays}
           onRangeChange={(custom, preset) => setPeriod({ preset, custom })} refresh={refresh} onRefresh={() => setRefresh(!refresh)}
           dark={dark} onTheme={() => { setDark(!dark); savePref('neko-theme', dark ? 'light' : 'dark'); }}
           locale={locale} onLanguage={() => { const next = translated ? 'en' : 'zh'; setLocale(next); savePref('neko-language', next); }} onLogout={logout} />

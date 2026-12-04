@@ -50,29 +50,33 @@ type counters struct {
 }
 
 type stats struct {
-	geo        *countryLookup
-	details    *detailStore
-	history    []bucket
-	ranking    [rankCount]rankBucket
-	previous   map[string]counters
-	total      traffic
-	lastSample time.Time
+	geo           *countryLookup
+	details       *detailStore
+	history       []bucket
+	ranking       [rankCount]rankBucket
+	previous      map[string]counters
+	total         traffic
+	lastSample    time.Time
+	retentionDays int
+	storageStatus string
 }
 
 type dashboard struct {
-	Status     string                 `json:"status"`
-	Message    string                 `json:"message,omitempty"`
-	Updated    int64                  `json:"updated"`
-	LastOK     int64                  `json:"lastOK,omitempty"`
-	Interval   int                    `json:"interval"`
-	Active     int                    `json:"active"`
-	Partial    bool                   `json:"partial"`
-	Rate       traffic                `json:"rate"`
-	Day        traffic                `json:"day"`
-	History    []bucket               `json:"history"`
-	Ranks      [rankKinds][]rankEntry `json:"ranks"`
-	RankCounts [rankKinds]int         `json:"rankCounts"`
-	BucketSize int                    `json:"bucketSize"`
+	Status        string                 `json:"status"`
+	Message       string                 `json:"message,omitempty"`
+	Updated       int64                  `json:"updated"`
+	LastOK        int64                  `json:"lastOK,omitempty"`
+	Interval      int                    `json:"interval"`
+	Active        int                    `json:"active"`
+	Partial       bool                   `json:"partial"`
+	Rate          traffic                `json:"rate"`
+	Day           traffic                `json:"day"`
+	History       []bucket               `json:"history"`
+	Ranks         [rankKinds][]rankEntry `json:"ranks"`
+	RankCounts    [rankKinds]int         `json:"rankCounts"`
+	RetentionDays int                    `json:"retentionDays,omitempty"`
+	StorageStatus string                 `json:"storageStatus,omitempty"`
+	BucketSize    int                    `json:"bucketSize"`
 }
 
 func bucketAt(now time.Time) int64 {
@@ -204,7 +208,7 @@ func cleanLabel(raw string) string {
 func (s *stats) view(now time.Time, status, message string, interval, active int, rate traffic) dashboard {
 	result := dashboard{
 		Status: status, Message: message, Updated: now.Unix(), Interval: interval,
-		Active: active, Partial: active > maxTrackedFlows, Rate: rate, History: s.history, BucketSize: bucketSeconds,
+		Active: active, RetentionDays: s.retentionDays, StorageStatus: s.storageStatus, Partial: active > maxTrackedFlows, Rate: rate, History: s.history, BucketSize: bucketSeconds,
 	}
 	if !s.lastSample.IsZero() {
 		result.LastOK = s.lastSample.Unix()
@@ -240,4 +244,24 @@ func (s *stats) view(now time.Time, status, message string, interval, active int
 		result.Ranks[i] = rows
 	}
 	return result
+}
+
+func (s *stats) mergeRecent(old *stats, now time.Time) {
+	buckets := make(map[int64]bucket, len(old.history)+len(s.history))
+	for _, point := range old.history {
+		buckets[point.At] = point
+	}
+	for _, point := range s.history {
+		prior := buckets[point.At]
+		point.traffic = point.traffic.add(prior.traffic)
+		point.Connections += prior.Connections
+		buckets[point.At] = point
+	}
+	s.history = s.history[:0]
+	for _, point := range buckets {
+		s.history = append(s.history, point)
+	}
+	sort.Slice(s.history, func(i, j int) bool { return s.history[i].At < s.history[j].At })
+	s.clearExpired(now)
+	s.details.mergeRecent(old.details, now)
 }

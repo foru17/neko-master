@@ -118,6 +118,15 @@ function matchingRule(rule, dimension, value) {
   return row => row.r === rule && row[dimension] === value;
 }
 
+function historyRows(details, snapshot) {
+  const recent = snapshot.history || [];
+  if (!details?.historyBefore) return recent;
+  return [
+    ...(details.history || []).map(row => ({ ...row, bucketSize: 3600 })),
+    ...recent.filter(row => row.at >= details.historyBefore),
+  ];
+}
+
 export function dashboardData(details, snapshot, range) {
   const rows = details?.rows || [];
   const domains = group(rows, 'd').sort(byTraffic);
@@ -128,8 +137,8 @@ export function dashboardData(details, snapshot, range) {
   const [start, end] = rangeSeconds(range);
   const step = snapshot.bucketSize || 300;
   const stats = { ...amount };
-  for (const bucket of snapshot.history || []) {
-    if (bucket.at + step > start && bucket.at <= end) add(stats, bucket);
+  for (const bucket of historyRows(details, snapshot)) {
+    if (bucket.at + (bucket.bucketSize || step) > start && bucket.at <= end) add(stats, bucket);
   }
   return {
     ...stats, totalDomains: domains.length, totalIPs: ips.length,
@@ -143,10 +152,13 @@ async function trend(minutes, bucketMinutes, range, timezone = 0) {
   const snapshot = await read('snapshot');
   const [start, end] = rangeSeconds(range, minutes);
   const collectedStep = snapshot.bucketSize || 300;
-  const step = Math.max(collectedStep, Math.ceil(bucketMinutes * 60 / collectedStep) * collectedStep);
+  const extended = snapshot.retentionDays > 1 && start < snapshot.updated - 86_460;
+  const details = extended ? await detailData(range) : null;
+  const sourceStep = details?.historyBefore ? 3600 : collectedStep;
+  const step = Math.max(sourceStep, Math.ceil(bucketMinutes * 60 / sourceStep) * sourceStep);
   const points = new Map();
-  for (const row of snapshot.history || []) {
-    if (row.at + collectedStep <= start || row.at > end) continue;
+  for (const row of historyRows(details, snapshot)) {
+    if (row.at + (row.bucketSize || collectedStep) <= start || row.at > end) continue;
     const time = Math.floor((row.at + timezone * 60) / step) * step - timezone * 60;
     if (!points.has(time)) points.set(time, { time: date(time), upload: 0, download: 0 });
     const point = points.get(time);
@@ -219,7 +231,8 @@ async function ruleFlow(range) {
 async function health({ from, to } = {}) {
   const start = from ? Date.parse(from + ':00Z') : 0;
   const end = to ? Date.parse(to + ':00Z') : Date.now();
-  const points = ((await read('health')) || []).filter(point => point.time >= start && point.time <= end);
+  const query = from && to ? '?' + new URLSearchParams({ start: start / 1000, end: end / 1000 }) : '';
+  const points = ((await read('health' + query)) || []).filter(point => point.time >= start && point.time <= end);
   return [{
     backendId: 1,
     backendName: 'OpenClash',

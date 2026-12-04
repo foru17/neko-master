@@ -30,6 +30,8 @@ type PresetType =
   | "24h"
   | "7d"
   | "30d"
+  | "60d"
+  | "90d"
   | "today"
   | "custom";
 
@@ -38,6 +40,7 @@ interface TimeRangePickerProps {
   onChange: (range: TimeRange, preset: PresetType) => void;
   className?: string;
   retainedSince?: Date;
+  retentionDays?: number;
 }
 
 function toLocalTimeInputValue(date: Date): string {
@@ -73,6 +76,8 @@ function inferPresetFromRange(range: TimeRange): PresetType {
   if (diffMin === 24 * 60) return "24h";
   if (diffMin === 7 * 24 * 60) return "7d";
   if (diffMin === 30 * 24 * 60) return "30d";
+  if (diffMin === 60 * 24 * 60) return "60d";
+  if (diffMin === 90 * 24 * 60) return "90d";
 
   const isToday =
     start.getHours() === 0 &&
@@ -135,6 +140,7 @@ export function TimeRangePicker({
   onChange,
   className,
   retainedSince,
+  retentionDays = 1,
 }: TimeRangePickerProps) {
   const locale = useLocale();
   const t = useTranslations("timeRangePicker");
@@ -165,6 +171,8 @@ export function TimeRangePicker({
       { value: "24h", label: t("preset.24h") },
       { value: "7d", label: t("preset.7d") },
       { value: "30d", label: t("preset.30d") },
+      { value: "60d", label: t("preset.60d") },
+      { value: "90d", label: t("preset.90d") },
       { value: "today", label: t("preset.today") },
     ];
 
@@ -325,7 +333,7 @@ export function TimeRangePicker({
                 <div className="grid grid-cols-4 gap-2 mt-3">
                   {quickPresets.map((preset) => {
                     const active = selectedPreset === preset.value;
-                    const isDisabled = !!retainedSince && (preset.value === "7d" || preset.value === "30d");
+                    const isDisabled = preset.value.endsWith("d") && parseInt(preset.value, 10) > retentionDays;
                     
                     return (
                       <Button
@@ -452,7 +460,7 @@ export function TimeRangePicker({
                   </div>
         
                   {rangeError && <p className="text-xs text-destructive" role="alert">
-                    {router("rangeUnavailable")}
+                    {router("rangeUnavailable", { days: retentionDays })}
                   </p>}
                   <div className="flex gap-2 pt-1">
                     <Button

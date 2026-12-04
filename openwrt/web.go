@@ -43,6 +43,7 @@ type webPanel struct {
 	host           string
 	snapshot       string
 	details        *detailStore
+	storage        *historyStorage
 	gateway        gateway
 	detailRequests chan struct{}
 
@@ -251,7 +252,7 @@ func (p *webPanel) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func startWeb(config settings, details *detailStore, source gateway) (func(), error) {
+func startWeb(config settings, details *detailStore, storage *historyStorage, source gateway) (func(), error) {
 	host, port, err := net.SplitHostPort(config.webListen)
 	ip := net.ParseIP(host)
 	number, portErr := strconv.Atoi(port)
@@ -267,7 +268,7 @@ func startWeb(config settings, details *detailStore, source gateway) (func(), er
 		return nil, err
 	}
 	p := &webPanel{key: key, host: listener.Addr().String(), snapshot: config.runtime, used: make(map[string]int64),
-		details: details, gateway: source, detailRequests: make(chan struct{}, 2)}
+		details: details, storage: storage, gateway: source, detailRequests: make(chan struct{}, 2)}
 	if err := writeBounded(config.webInfo, webAddress{URL: "http://" + p.host + webPath}, 256, false); err != nil {
 		listener.Close()
 		return nil, err

@@ -1,4 +1,4 @@
-# Neko Lite 0.4
+# Neko Lite 0.5
 
 Neko Lite 是面向 OpenWrt 的轻量流量面板。一个 Go 进程采集本机 Mihomo / OpenClash。独立面板默认使用简体中文，复用上游 Neko Master 的概览、规则、域名、地区、代理、设备和健康页面组件。规则页包含流量环图、规则联动热门域名、链路流向和关联域名／IP 明细。域名页包含 Top 10／20／50／100 图表、搜索、排序和展开详情。
 
@@ -14,27 +14,35 @@ opkg print-architecture
 把对应架构的 IPK 上传到路由器 `/tmp` 并安装。例如固件报告的架构为 `aarch64_generic` 时：
 
 ```sh
-opkg install /tmp/luci-app-neko-lite_0.4.0-r1_aarch64_generic.ipk
+opkg install /tmp/luci-app-neko-lite_0.5.0-r1_aarch64_generic.ipk
 ```
 
 - 打开 **服务 → Neko Lite → 采集设置**。首次安装时，填写本机 Mihomo 控制端口与密钥，启用采集并保存应用。程序从 `127.0.0.1` 读取 Mihomo API。
 - 打开 **服务 → Neko Lite → 打开面板**。浏览器会在新标签页打开独立 Web UI，默认地址为 `http://<路由器-LAN-IP>:3088/neko-lite/`。通过 LuCI 发放短时登录凭证，登录后可直接访问该地址；会话有效期为 12 小时。
-- 升级保留现有 UCI 设置和已记录的趋势。0.4 的域名、设备、代理和规则关联从升级后开始累计。
+- 升级保留现有 UCI 设置和已记录的趋势。已有的 0.4 流量明细会继续读取。新增长期归档从启用较长保留期开始累计。
 - Web UI 端口可配置，只绑定路由器 LAN 的 IPv4 地址，安装包不修改防火墙。LuCI 设置用于管理采集，独立站点用于查询流量。
+
+## 历史存储
+
+在 **服务 → Neko Lite → 采集设置 → 历史存储** 配置：
+
+- **存储目录**默认为 `/etc/neko-lite`。可填写外接盘上的绝对路径，例如 `/mnt/sda1/neko-lite`。如挂载位置不同，可单独指定**要求挂载点**。对 `/mnt` 和 `/media`，默认使用其下第一级目录作为挂载点。磁盘未挂载时，服务继续在内存中采集，面板提示历史存储不可用。磁盘恢复后会重试并保存仍在最近 24 小时内的数据。
+- **历史存储上限**默认为 16 MiB，可设为 1–512 MiB。上限适用于目录内由 Neko Lite 管理的历史文件。空间不足时先清理最旧的归档，保留新记录。收紧上限时，原文件在原子替换完成前仍占用空间。
+- **自动清理周期**可选 24 小时、30、60 或 90 天，默认 24 小时。最近 24 小时的流量趋势和明细仍以 5 分钟为粒度；启用较长周期时，完成的小时会单独压缩归档。较早的日期可在时间选择器查询到，流量、域名、IP、设备、规则、节点关联按小时汇总，健康历史每小时保留一条记录。
+- 归档和近期检查点每 15 分钟写入，正常停止时也会保存。有已归档的小时可直接读取，避免反复写整段多月历史。较旧的明细受配置容量及采样上限影响。小时档案因样本过多而达到单档上限时，优先保留高流量的关联，面板会提示采样受限。
+- 切换存储目录后，插件会读取新目录的数据。如果要迁移，先正常停止 Neko Lite，再将原目录的 `history.json`、`history.json.details.gz` 和 `neko-hour-*.json.gz` 复制到已挂载的新目录，然后保存采集设置。UCI 设置和 Web UI 登录密钥仍在原位置。
 
 ## 采集与占用
 
-- 每 5 秒（可配置）查询一次本机 Mihomo API。网关累计计数用于计算总量和速率。明细聚合最多覆盖最近 24 小时，并按面板选定的窗口计算。短于采集间隔的连接可能只计入总流量。当前支持单个本机 Mihomo 采集源。
-- 地区来自 Mihomo 上报，或通过 OpenClash 已安装的 `/etc/openclash/Country.mmdb` 查询目标 IP。也识别 `/etc/mihomo/Country.mmdb` 和 `/usr/share/mihomo/Country.mmdb`。
-- 趋势以 5 分钟为粒度保留 24 小时。样本存档位于 `/etc/neko-lite/history.json`，单文件硬上限为 32 KiB，替换期间新旧文件合计最多 64 KiB。明细及每分钟健康记录存于 `history.json.details.gz`，文件上限为 6 MiB，替换期间最多 12 MiB。保留最多 16,384 条明细聚合记录，每个 5 分钟最多 2,048 条。达到上限时优先保留较新的时段，并在面板标明覆盖情况。启用持久化时每 15 分钟和正常停止时保存。
-- 运行快照位于 `/var/run/neko-lite`。快照上限是 48 KiB，临时文件与最终文件合计最多 96 KiB，另外有小于 256 字节的面板地址文件。安装包附有各架构的实际文件大小与校验和。
-- 可用 `logread -e neko-lite` 查看服务日志。若端口被占用，采集仍可运行，可在采集设置里更换 Web UI 端口。
+- 每 5 秒（可配置）查询一次本机 Mihomo。网关累计计数用于总流量和速率。短于采集周期的连接可能只计入总流量。当前支持一个本机 Mihomo 采集源。
+- 地区来自 Mihomo 上报，或使用 OpenClash 已安装的 `/etc/openclash/Country.mmdb`。也识别 `/etc/mihomo/Country.mmdb` 和 `/usr/share/mihomo/Country.mmdb`。
+- `/var/run/neko-lite` 保存运行快照和面板地址。可用 `logread -e neko-lite` 查看采集或落盘异常。
 
 ## 从源码构建
 
 实机验证使用 iStoreOS 24.10.4 ARM64。其他架构的实测构建文件大小列在发行页的 `SIZES.tsv`。
 
-源码构建需要 Node.js 20.19+ 或 22.12+、Go 1.24+ 和 Python 3。Vite 构建出的静态资源由 Go 嵌入可执行文件，路由器运行 Go 程序即可。
+源码构建需要 Node.js 20.19+ 或 22.12+、Go 1.25+ 和 Python 3。Vite 构建出的静态资源由 Go 嵌入可执行文件，路由器运行 Go 程序即可。
 
 ```sh
 (cd original-ui && npm ci --legacy-peer-deps && npm run build)
