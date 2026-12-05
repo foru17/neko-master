@@ -30,13 +30,18 @@ import {
 import { useStableTimeRange } from "@/lib/hooks/use-stable-time-range";
 import { useStatsWebSocket } from "@/lib/websocket";
 import { Favicon } from "@/components/common";
+import { TrafficTrendChart } from "@/components/features/stats/charts/trend-chart";
 import {
   DomainStatsTable,
   IPStatsTable,
 } from "@/components/features/stats/table";
 import { InsightChartSkeleton } from "@/components/ui/insight-skeleton";
 import { COLORS, type PageSize } from "@/lib/stats-utils";
-import { useDeviceDomains, useDeviceIPs } from "@/hooks/api/use-devices";
+import {
+  useDeviceDomains,
+  useDeviceIPs,
+  useDeviceTrafficTrend,
+} from "@/hooks/api/use-devices";
 import type {
   DeviceStats,
   DomainStats,
@@ -188,6 +193,20 @@ export function InteractiveDeviceStats({
     activeBackendId,
     range: detailTimeRange,
     enabled: !wsDetailEnabled || wsDetailStatus !== "connected",
+  });
+
+  const {
+    data: trendData,
+    isLoading: trendLoading,
+    granularity: trendGranularity,
+    bucketMinutes: trendBucketMinutes,
+    rangeEnd: trendRangeEnd,
+  } = useDeviceTrafficTrend({
+    sourceIP: selectedDevice ?? undefined,
+    activeBackendId,
+    range: detailTimeRange,
+    enabled: !!selectedDevice,
+    refetchInterval: autoRefresh ? 60_000 : false,
   });
 
   const deviceDomains = domainsData ?? [];
@@ -555,6 +574,18 @@ export function InteractiveDeviceStats({
           </CardContent>
         </Card>
       </div>
+
+      {/* Per-device traffic trend */}
+      {selectedDevice && (
+        <TrafficTrendChart
+          data={trendData ?? []}
+          granularity={trendGranularity}
+          bucketMinutes={trendBucketMinutes}
+          rangeEnd={trendRangeEnd}
+          isLoading={trendLoading}
+          emptyHint={emptyHint}
+        />
+      )}
 
       {/* Bottom: Tabs with shared table components */}
       {selectedDevice && (

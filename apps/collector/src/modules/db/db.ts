@@ -736,6 +736,15 @@ export class StatsDatabase {
       () => this.repos.timeseries.getTrafficTrendAggregated(backendId, minutes, bucketMinutes, start, end),
     );
   }
+  getDeviceTrafficTrendAggregated(backendId: number, sourceIP: string, minutes?: number, bucketMinutes?: number, start?: string, end?: string, tzOffsetMinutes = 0) {
+    return this.withRangeQueryCache(
+      'deviceTrafficTrendAggregated',
+      [backendId, sourceIP, minutes || 30, bucketMinutes || 1, start || '', end || '', tzOffsetMinutes || 0],
+      start,
+      end,
+      () => this.repos.timeseries.getDeviceTrafficTrendAggregated(backendId, sourceIP, minutes, bucketMinutes, start, end, tzOffsetMinutes),
+    );
+  }
 
   // ==================== Country ====================
   getCountryStats(backendId: number, limit?: number, start?: string, end?: string) {

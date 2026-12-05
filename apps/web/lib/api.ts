@@ -429,6 +429,26 @@ export const api = {
       })
     ),
 
+  getDeviceTrafficTrend: (
+    sourceIP: string,
+    backendId?: number,
+    minutes = 30,
+    bucketMinutes = 1,
+    range?: TimeRange,
+    tzOffsetMinutes?: number,
+  ) =>
+    fetchJson<TrafficTrendPoint[]>(
+      buildUrl(`${API_BASE}/stats/devices/trend`, {
+        sourceIP,
+        backendId,
+        minutes,
+        bucketMinutes,
+        tzOffsetMinutes: bucketMinutes >= 1440 ? tzOffsetMinutes : undefined,
+        start: range?.start,
+        end: range?.end,
+      })
+    ),
+
   getRuleDomains: (rule: string, backendId?: number, range?: TimeRange, limit = DETAIL_FETCH_LIMIT) =>
     fetchJson<DomainStats[]>(
       buildUrl(`${API_BASE}/stats/rules/domains`, {

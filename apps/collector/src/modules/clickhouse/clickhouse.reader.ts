@@ -335,6 +335,48 @@ ORDER BY time ASC
     }));
   }
 
+  async getDeviceTrafficTrendAggregated(
+    backendId: number,
+    sourceIP: string,
+    bucketMinutes: number,
+    start: string,
+    end: string,
+    tzOffsetMinutes = 0,
+  ): Promise<Array<{ time: string; upload: number; download: number }> | null> {
+    if (!sourceIP) return null;
+    const safeBucket = Math.max(1, Math.floor(bucketMinutes));
+    const safeOffset = Number.isFinite(tzOffsetMinutes)
+      ? Math.max(-840, Math.min(840, Math.trunc(tzOffsetMinutes)))
+      : 0;
+    const useLocalDay = safeBucket >= 1440 && safeOffset !== 0;
+    const offsetSeconds = safeOffset * 60;
+    const bucketExpr = useLocalDay
+      ? `toDateTime(toInt64(floor((toInt64(toUnixTimestamp(minute)) + (${offsetSeconds})) / 86400) * 86400 - (${offsetSeconds})), 'UTC')`
+      : safeBucket <= 1
+        ? 'minute'
+        : `toStartOfInterval(minute, INTERVAL ${safeBucket} MINUTE)`;
+
+    const rows = await this.query<Record<string, unknown>>(`
+SELECT
+  toString(${bucketExpr}) AS time,
+  toUInt64(SUM(upload)) AS upload,
+  toUInt64(SUM(download)) AS download
+FROM ${this.config.database}.traffic_detail_buffer
+WHERE backend_id = ${backendId}
+  AND source_ip = '${this.esc(sourceIP)}'
+  AND minute >= toDateTime('${this.toDateTime(start)}')
+  AND minute <= toDateTime('${this.toDateTime(end)}')
+GROUP BY time
+ORDER BY time ASC
+`);
+    if (!rows) return null;
+    return (rows as Array<any>).map((row) => ({
+      time: String(row.time || '').replace(' ', 'T'),
+      upload: Number(row.upload || 0),
+      download: Number(row.download || 0),
+    }));
+  }
+
   async getDomainStatsPaginated(
     backendId: number,
     start: string,
