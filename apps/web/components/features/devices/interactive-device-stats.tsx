@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { BarChart3, Link2, Smartphone } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { ApiError } from "@/lib/api-error";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   PieChart,
@@ -30,13 +31,18 @@ import {
 import { useStableTimeRange } from "@/lib/hooks/use-stable-time-range";
 import { useStatsWebSocket } from "@/lib/websocket";
 import { Favicon } from "@/components/common";
+import { TrafficTrendChart } from "@/components/features/stats/charts/trend-chart";
 import {
   DomainStatsTable,
   IPStatsTable,
 } from "@/components/features/stats/table";
 import { InsightChartSkeleton } from "@/components/ui/insight-skeleton";
 import { COLORS, type PageSize } from "@/lib/stats-utils";
-import { useDeviceDomains, useDeviceIPs } from "@/hooks/api/use-devices";
+import {
+  useDeviceDomains,
+  useDeviceIPs,
+  useDeviceTrafficTrend,
+} from "@/hooks/api/use-devices";
 import type {
   DeviceStats,
   DomainStats,
@@ -188,6 +194,22 @@ export function InteractiveDeviceStats({
     activeBackendId,
     range: detailTimeRange,
     enabled: !wsDetailEnabled || wsDetailStatus !== "connected",
+  });
+
+  const {
+    data: trendData,
+    isLoading: trendLoading,
+    error: trendError,
+    refetch: refetchTrend,
+    granularity: trendGranularity,
+    bucketMinutes: trendBucketMinutes,
+    rangeEnd: trendRangeEnd,
+  } = useDeviceTrafficTrend({
+    sourceIP: selectedDevice ?? undefined,
+    activeBackendId,
+    range: detailTimeRange,
+    enabled: !!selectedDevice,
+    refetchInterval: autoRefresh ? 60_000 : false,
   });
 
   const deviceDomains = domainsData ?? [];
@@ -555,6 +577,22 @@ export function InteractiveDeviceStats({
           </CardContent>
         </Card>
       </div>
+
+      {/* Per-device traffic trend */}
+      {selectedDevice && (
+        <TrafficTrendChart
+          data={trendData ?? []}
+          granularity={trendGranularity}
+          bucketMinutes={trendBucketMinutes}
+          rangeEnd={trendRangeEnd}
+          isLoading={trendLoading}
+          errorKind={trendError
+            ? trendError instanceof ApiError && trendError.status === 422 ? "precision" : "request"
+            : undefined}
+          onRetry={refetchTrend}
+          emptyHint={emptyHint}
+        />
+      )}
 
       {/* Bottom: Tabs with shared table components */}
       {selectedDevice && (

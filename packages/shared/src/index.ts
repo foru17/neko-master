@@ -90,6 +90,12 @@ export interface TrafficTrendPoint {
   bucketMinutes?: number;
 }
 
+/** Bucket width actually used by the reader, including retention fallback. */
+export interface TrafficTrendSeries {
+  points: TrafficTrendPoint[];
+  bucketMinutes: number;
+}
+
 export interface DailyStats {
   date: string;
   upload: number;

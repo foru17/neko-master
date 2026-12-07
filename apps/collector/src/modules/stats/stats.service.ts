@@ -2,6 +2,7 @@
  * Stats Service - Business logic for statistics
  */
 
+import type { TrafficTrendSeries } from '@neko-master/shared';
 import type { StatsDatabase } from '../db/db.js';
 import type { RealtimeStore } from '../realtime/realtime.store.js';
 import type {
@@ -1564,6 +1565,79 @@ export class StatsService {
       ? this.realtimeStore.mergeTrend(backendId, base, minutes, effectiveBucket, undefined, tzOffsetMinutes)
       : base;
     return this.stampTrendBucket(points, bucketMinutes, effectiveBucket);
+  }
+
+  /**
+   * Get per-device (source IP) traffic trend, bucketed by time.
+   * The realtime store keeps backend-wide minute deltas only, so this reads
+   * flushed fact rows and does not merge in-memory deltas.
+   */
+  private getDeviceTrafficTrendAggregatedBase(
+    backendId: number,
+    sourceIP: string,
+    timeRange: TimeRange,
+    minutes: number,
+    bucketMinutes: number,
+    tzOffsetMinutes: number,
+  ): TrafficTrendSeries {
+    return this.db.getDeviceTrafficTrendAggregated(
+      backendId, sourceIP, minutes, bucketMinutes, timeRange.start, timeRange.end, tzOffsetMinutes,
+    );
+  }
+
+  getDeviceTrafficTrendAggregated(
+    backendId: number,
+    sourceIP: string,
+    timeRange: TimeRange,
+    minutes: number,
+    bucketMinutes: number,
+    tzOffsetMinutes = 0,
+  ): TrafficTrendSeries {
+    return this.getDeviceTrafficTrendAggregatedBase(
+      backendId, sourceIP, timeRange, minutes, bucketMinutes, tzOffsetMinutes,
+    );
+  }
+
+  async getDeviceTrafficTrendAggregatedWithRouting(
+    backendId: number,
+    sourceIP: string,
+    timeRange: TimeRange,
+    minutes: number,
+    bucketMinutes: number,
+    tzOffsetMinutes = 0,
+  ): Promise<TrafficTrendSeries> {
+    const queryRange = this.resolveQueryRange(timeRange, Math.max(1, minutes));
+    const shouldUseCH =
+      !!queryRange &&
+      this.clickHouseReader.shouldUseForRange(queryRange.start, queryRange.end);
+
+    const chBase =
+      shouldUseCH && queryRange
+        ? await this.clickHouseReader.getDeviceTrafficTrendAggregated(
+            backendId,
+            sourceIP,
+            bucketMinutes,
+            queryRange.start,
+            queryRange.end,
+            tzOffsetMinutes,
+          )
+        : null;
+    const base =
+      chBase ||
+      this.getDeviceTrafficTrendAggregatedBase(
+        backendId,
+        sourceIP,
+        timeRange,
+        minutes,
+        bucketMinutes,
+        tzOffsetMinutes,
+      );
+    if (!chBase) {
+      this.failIfStrictFallback('devices.trend');
+    }
+    this.recordRoute('devices.trend', chBase ? 'clickhouse' : 'sqlite');
+
+    return base;
   }
 
   /**

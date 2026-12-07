@@ -6,7 +6,7 @@
  */
 import { isBeforeMinuteRetention, shouldUseHourlyTables } from '../../shared/utils/fact-table-routing.js';
 import type Database from 'better-sqlite3';
-import type { HourlyStats } from '@neko-master/shared';
+import type { HourlyStats, TrafficTrendPoint, TrafficTrendSeries } from '@neko-master/shared';
 import { BaseRepository } from './base.repository.js';
 
 export class TimeseriesRepository extends BaseRepository {
@@ -241,5 +241,166 @@ export class TimeseriesRepository extends BaseRepository {
       ORDER BY time ASC
     `);
     return stmt.all(backendId, startMinute, endMinute) as Array<{ time: string; upload: number; download: number }>;
+  }
+
+  /**
+   * Per-device (source IP) traffic trend, bucketed by time.
+   * Reads the fact tables (minute_dim_stats / hourly_dim_stats) so the
+   * `source_ip` dimension is available, unlike the backend-wide trend which
+   * reads minute_stats / hourly_stats.
+   */
+  getDeviceTrafficTrendAggregated(
+    backendId: number,
+    sourceIP: string,
+    minutes = 30,
+    bucketMinutes = 1,
+    start?: string,
+    end?: string,
+    tzOffsetMinutes = 0,
+  ): TrafficTrendSeries {
+    bucketMinutes = Math.max(1, Math.min(1440, Math.floor(bucketMinutes)));
+    if (!sourceIP) return { points: [], bucketMinutes };
+    const series = (points: TrafficTrendPoint[]): TrafficTrendSeries => ({ points, bucketMinutes });
+
+    const range = this.parseMinuteRange(start, end);
+    const cutoff = new Date(Date.now() - minutes * 60 * 1000);
+    const cutoffStr = cutoff.toISOString().slice(0, 16) + ':00';
+    const startMinute = range?.startMinute || cutoffStr;
+    const endMinute = range?.endMinute || this.toMinuteKey(new Date());
+
+    const usesHourlyRows = isBeforeMinuteRetention(this.minuteKeyToDate(startMinute).getTime());
+    if (usesHourlyRows) {
+      bucketMinutes = Math.min(1440, Math.ceil(Math.max(60, bucketMinutes) / 60) * 60);
+      // This endpoint includes the end minute. Hourly facts can answer it
+      // exactly only when the window covers full hours (xx:00 through xx:59).
+      // Never widen the window or invent a split of an expired minute row.
+      if (startMinute.slice(14, 16) !== '00' || endMinute.slice(14, 16) !== '59' ||
+          (bucketMinutes >= 1440 && tzOffsetMinutes % 60 !== 0)) {
+        throw new DeviceTrendPrecisionError();
+      }
+    }
+
+    // Use minute facts for all retained ranges, even daily buckets: this keeps
+    // non-aligned windows and fractional-offset local midnights exact.
+    if (usesHourlyRows) {
+      const startHour = this.toHourKey(this.minuteKeyToDate(startMinute));
+      const endHour = this.toHourKey(this.minuteKeyToDate(endMinute));
+
+      if (bucketMinutes >= 1440) {
+        if (tzOffsetMinutes !== 0) {
+          // Shift to the caller's local day, truncate, then return its UTC start.
+          const bucketExpr = `strftime('%Y-%m-%dT%H:%M:00', hour, @offset, 'start of day', @reverseOffset)`;
+          const stmt = this.db.prepare(`
+            SELECT
+              ${bucketExpr} as time,
+              SUM(upload) as upload,
+              SUM(download) as download
+            FROM hourly_dim_stats
+            WHERE backend_id = @backendId AND source_ip = @sourceIP AND hour >= @startHour AND hour <= @endHour
+            GROUP BY ${bucketExpr}
+            ORDER BY time ASC
+          `);
+          return series(stmt.all({
+            backendId,
+            sourceIP,
+            startHour,
+            endHour,
+            offset: `${tzOffsetMinutes} minutes`,
+            reverseOffset: `${-tzOffsetMinutes} minutes`,
+          }) as TrafficTrendPoint[]);
+        }
+
+        // Daily bucket: group by date.
+        const stmt = this.db.prepare(`
+          SELECT
+            substr(hour, 1, 10) || 'T00:00:00' as time,
+            SUM(upload) as upload,
+            SUM(download) as download
+          FROM hourly_dim_stats
+          WHERE backend_id = ? AND source_ip = ? AND hour >= ? AND hour <= ?
+          GROUP BY substr(hour, 1, 10)
+          ORDER BY time ASC
+        `);
+        return series(stmt.all(backendId, sourceIP, startHour, endHour) as TrafficTrendPoint[]);
+      }
+
+      if (bucketMinutes === 60) {
+        // Hourly bucket: hourly_dim_stats rows are already hourly.
+        const stmt = this.db.prepare(`
+          SELECT hour as time, SUM(upload) as upload, SUM(download) as download
+          FROM hourly_dim_stats
+          WHERE backend_id = ? AND source_ip = ? AND hour >= ? AND hour <= ?
+          GROUP BY hour
+          ORDER BY time ASC
+        `);
+        return series(stmt.all(backendId, sourceIP, startHour, endHour) as TrafficTrendPoint[]);
+      }
+
+      // Other multiples of 60 (120, 180, etc.): bucket from hourly_dim_stats.
+      const bucketSeconds = bucketMinutes * 60;
+      const bucketExpr = `strftime('%Y-%m-%dT%H:%M:00', datetime((strftime('%s', datetime(hour)) / ${bucketSeconds}) * ${bucketSeconds}, 'unixepoch'))`;
+      const stmt = this.db.prepare(`
+        SELECT
+          ${bucketExpr} as time,
+          SUM(upload) as upload,
+          SUM(download) as download
+        FROM hourly_dim_stats
+        WHERE backend_id = ? AND source_ip = ? AND hour >= ? AND hour <= ?
+        GROUP BY ${bucketExpr}
+        ORDER BY time ASC
+      `);
+      return series(stmt.all(backendId, sourceIP, startHour, endHour) as TrafficTrendPoint[]);
+    }
+
+    if (bucketMinutes >= 1440) {
+      const bucketExpr = `strftime('%Y-%m-%dT%H:%M:00', minute, @offset, 'start of day', @reverseOffset)`;
+      const stmt = this.db.prepare(`
+        SELECT ${bucketExpr} as time, SUM(upload) as upload, SUM(download) as download
+        FROM minute_dim_stats
+        WHERE backend_id = @backendId AND source_ip = @sourceIP AND minute >= @startMinute AND minute <= @endMinute
+        GROUP BY ${bucketExpr}
+        ORDER BY time ASC
+      `);
+      return series(stmt.all({
+        backendId, sourceIP, startMinute, endMinute,
+        offset: `${tzOffsetMinutes} minutes`, reverseOffset: `${-tzOffsetMinutes} minutes`,
+      }) as TrafficTrendPoint[]);
+    }
+
+    // Retained minute facts can be grouped into any requested sub-day bucket.
+    if (bucketMinutes <= 1) {
+      const stmt = this.db.prepare(`
+        SELECT minute as time, SUM(upload) as upload, SUM(download) as download
+        FROM minute_dim_stats
+        WHERE backend_id = ? AND source_ip = ? AND minute >= ? AND minute <= ?
+        GROUP BY minute
+        ORDER BY minute ASC
+      `);
+      return series(stmt.all(backendId, sourceIP, startMinute, endMinute) as TrafficTrendPoint[]);
+    }
+
+    const bucketExpr = `strftime('%Y-%m-%dT%H:%M:00', datetime((strftime('%s', datetime(minute)) / ${bucketMinutes * 60}) * ${bucketMinutes * 60}, 'unixepoch'))`;
+    const stmt = this.db.prepare(`
+      SELECT
+        ${bucketExpr} as time,
+        SUM(upload) as upload,
+        SUM(download) as download
+      FROM minute_dim_stats
+      WHERE backend_id = ? AND source_ip = ? AND minute >= ? AND minute <= ?
+      GROUP BY ${bucketExpr}
+      ORDER BY time ASC
+    `);
+    return series(stmt.all(backendId, sourceIP, startMinute, endMinute) as TrafficTrendPoint[]);
+  }
+}
+
+/** Minute details have expired and hourly facts cannot answer this range exactly. */
+export class DeviceTrendPrecisionError extends Error {
+  readonly statusCode = 422;
+  readonly code = 'DEVICE_TREND_PRECISION_UNAVAILABLE';
+
+  constructor() {
+    super('Minute details have expired. Use full hours (start at :00, end at :59); local-day buckets also require a whole-hour UTC offset.');
+    this.name = 'DeviceTrendPrecisionError';
   }
 }

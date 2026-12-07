@@ -99,6 +99,21 @@ describe('StatsController', () => {
     }
   });
 
+  it('returns device series metadata and a structured precision error for expired partial hours', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-10T12:00:00Z'));
+    const query = new URLSearchParams({
+      backendId: String(backendId), sourceIP: '10.0.0.1', bucketMinutes: '1',
+      start: '2026-10-01T10:00:00Z', end: '2026-10-01T10:59:00Z',
+    });
+    const success = await app.inject({ method: 'GET', url: `/api/stats/devices/trend?${query}` });
+    expect(success.statusCode).toBe(200);
+    expect(success.json()).toEqual({ points: [], bucketMinutes: 60 });
+    query.set('start', '2026-10-01T10:30:00Z');
+    const failure = await app.inject({ method: 'GET', url: `/api/stats/devices/trend?${query}` });
+    expect(failure.statusCode).toBe(422);
+    expect(failure.json().code).toBe('DEVICE_TREND_PRECISION_UNAVAILABLE');
+  });
+
   it('accepts a daily bucket for aggregated traffic trends', async () => {
     const baseUpdate = {
       domain: 'example.com',

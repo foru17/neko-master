@@ -284,6 +284,28 @@ export function getDeviceIPsQueryKey(
   ] as const;
 }
 
+export function getDeviceTrafficTrendQueryKey(
+  sourceIP: string | null,
+  backendId?: number,
+  minutes = 30,
+  bucketMinutes = 1,
+  range?: TimeRange,
+  tzOffsetMinutes?: number,
+) {
+  return [
+    "stats",
+    "device-traffic-trend",
+    {
+      sourceIP: sourceIP ?? "",
+      backendId: backendId ?? null,
+      minutes,
+      bucketMinutes,
+      tzOffsetMinutes: bucketMinutes >= 1440 ? (tzOffsetMinutes ?? 0) : 0,
+      ...normalizeRange(range),
+    },
+  ] as const;
+}
+
 export function getRuleDomainsQueryKey(
   rule: string | null,
   backendId?: number,

@@ -64,6 +64,44 @@ describe('StatsService', () => {
     ]);
   }
 
+  describe('device trend routing', () => {
+    const range = { active: true, start: '2026-01-01T10:00:00Z', end: '2026-01-01T10:59:00Z' };
+
+    it('preserves ClickHouse bucket metadata and treats empty points as success', async () => {
+      vi.spyOn(ClickHouseReader.prototype, 'shouldUseForRange').mockReturnValue(true);
+      const read = vi.spyOn(ClickHouseReader.prototype, 'getDeviceTrafficTrendAggregated');
+      const sqlite = vi.spyOn(db, 'getDeviceTrafficTrendAggregated');
+      for (const points of [[], [{ time: '2026-01-01T10:00:00', upload: 1, download: 2 }]]) {
+        read.mockResolvedValue({ points, bucketMinutes: 5 });
+        expect(await service.getDeviceTrafficTrendAggregatedWithRouting(backendId, '10.0.0.1', range, 60, 5))
+          .toEqual({ points, bucketMinutes: 5 });
+      }
+      expect(sqlite).not.toHaveBeenCalled();
+    });
+
+    it('returns SQLite effective metadata when ClickHouse fails', async () => {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-10T12:00:00Z'));
+      vi.spyOn(ClickHouseReader.prototype, 'shouldUseForRange').mockReturnValue(true);
+      vi.spyOn(ClickHouseReader.prototype, 'getDeviceTrafficTrendAggregated').mockResolvedValue(null);
+      expect(await service.getDeviceTrafficTrendAggregatedWithRouting(backendId, '10.0.0.1', range, 60, 1))
+        .toEqual({ points: [], bucketMinutes: 60 });
+    });
+
+    it('preserves the timezone dimension in the device cache', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-10T12:00:00Z'));
+      db.batchUpdateTrafficStats(backendId, [{
+        domain: 'example.com', ip: '1.2.3.4', chain: 'DIRECT', chains: ['DIRECT'],
+        rule: 'Match', rulePayload: '', sourceIP: '10.0.0.1', upload: 1, download: 2,
+        timestampMs: Date.parse('2026-10-08T18:45:00Z'),
+      }]);
+      const recent = { active: true, start: '2026-10-08T00:00:00Z', end: '2026-10-08T23:59:00Z' };
+      expect(service.getDeviceTrafficTrendAggregated(backendId, '10.0.0.1', recent, 1440, 1440, 0).points[0].time)
+        .toBe('2026-10-08T00:00:00');
+      expect(service.getDeviceTrafficTrendAggregated(backendId, '10.0.0.1', recent, 1440, 1440, 330).points[0].time)
+        .toBe('2026-10-08T18:30:00');
+    });
+  });
+
   describe('resolveBackendId', () => {
     it('should return active backend when no ID specified', () => {
       const id = service.resolveBackendId();

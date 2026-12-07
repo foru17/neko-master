@@ -6,6 +6,7 @@ import type {
   RuleStats,
   CountryStats,
   TrafficTrendPoint,
+  TrafficTrendSeries,
   ProxyTrafficStats,
   DeviceStats,
 } from "@neko-master/shared";
@@ -424,6 +425,26 @@ export const api = {
         sourceIP,
         limit,
         backendId,
+        start: range?.start,
+        end: range?.end,
+      })
+    ),
+
+  getDeviceTrafficTrend: (
+    sourceIP: string,
+    backendId?: number,
+    minutes = 30,
+    bucketMinutes = 1,
+    range?: TimeRange,
+    tzOffsetMinutes?: number,
+  ) =>
+    fetchJson<TrafficTrendSeries>(
+      buildUrl(`${API_BASE}/stats/devices/trend`, {
+        sourceIP,
+        backendId,
+        minutes,
+        bucketMinutes,
+        tzOffsetMinutes: bucketMinutes >= 1440 ? tzOffsetMinutes : undefined,
         start: range?.start,
         end: range?.end,
       })

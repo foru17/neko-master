@@ -89,6 +89,45 @@ ORDER BY time ASC
     expect(result).toEqual([{ time: '2026-10-08T16:00:00', upload: 3, download: 4 }]);
   });
 
+  it.each([330, 345, -210])('uses minute facts and exact local-day SQL for device offset %i', async (offset) => {
+    mockBucket('2026-10-08 18:30:00');
+    const result = await new ClickHouseReader().getDeviceTrafficTrendAggregated(
+      2, '10.0.0.1', 1440, '2026-10-08T10:30:45Z', '2026-10-08T11:15:59Z', offset,
+    );
+    const sql = String(fetchMock.mock.calls[0][1]?.body);
+    expect(sql).toContain('FROM neko_master.traffic_detail_buffer');
+    expect(sql).toContain('backend_id = 2');
+    expect(sql).toContain("source_ip = '10.0.0.1'");
+    expect(sql).toContain(`+ (${offset * 60})`);
+    expect(sql).toContain("minute >= toDateTime('2026-10-08 10:30:00', 'UTC')");
+    expect(sql).toContain("minute <= toDateTime('2026-10-08 11:15:00', 'UTC')");
+    expect(result).toEqual({
+      points: [{ time: '2026-10-08T18:30:00', upload: 3, download: 4 }], bucketMinutes: 1440,
+    });
+  });
+
+  it('keeps the requested device bucket for old ClickHouse data', async () => {
+    mockBucket('2026-01-01 10:00:00');
+    const result = await new ClickHouseReader().getDeviceTrafficTrendAggregated(
+      1, '10.0.0.1', 5, '2026-01-01T10:00:00Z', '2026-01-01T10:59:00Z',
+    );
+    expect(result?.bucketMinutes).toBe(5);
+  });
+
+  it('distinguishes empty device data from a ClickHouse failure', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: [] }));
+    const reader = new ClickHouseReader();
+    expect(await reader.getDeviceTrafficTrendAggregated(1, '10.0.0.1', 60, sampleHour, sampleHour))
+      .toEqual({ points: [], bucketMinutes: 60 });
+    fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
+    await expect(reader.getDeviceTrafficTrendAggregated(1, '10.0.0.1', 60, sampleHour, sampleHour))
+      .rejects.toThrow('strict mode query failed');
+    vi.stubEnv('STATS_QUERY_SOURCE', 'auto');
+    vi.stubEnv('CH_STRICT_STATS', '0');
+    fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
+    expect(await new ClickHouseReader().getDeviceTrafficTrendAggregated(1, '10.0.0.1', 60, sampleHour, sampleHour)).toBeNull();
+  });
+
   it('returns T-separated minute keys from getTrafficTrend', async () => {
     mockBucket('2026-10-08 20:05:00');
     const result = await new ClickHouseReader().getTrafficTrend(1, sampleHour, sampleHour);

@@ -32,6 +32,8 @@ interface TrafficTrendChartProps {
   timeRangeOptions?: TimeRange[];
   onTimeRangeChange?: (range: TimeRange) => void;
   isLoading?: boolean;
+  errorKind?: "request" | "precision";
+  onRetry?: () => void;
   emptyHint?: string;
 }
 
@@ -128,6 +130,8 @@ export const TrafficTrendChart = React.memo(
     timeRangeOptions = [],
     onTimeRangeChange,
     isLoading = false,
+    errorKind,
+    onRetry,
     emptyHint,
   }: TrafficTrendChartProps) {
     const t = useTranslations("trend");
@@ -143,14 +147,8 @@ export const TrafficTrendChart = React.memo(
     const formatValue = mode === "speed" ? formatBytesPerSecond : formatBytes;
     const nowMs = useNow(mode === "speed");
     // Upper bound of complete buckets: now, or the query end for past windows.
-    const rangeEndMs = Math.max(rangeEnd ? new Date(rangeEnd).getTime() || 0 : 0, nowMs);
-    
-    // Track if we've ever received data to avoid showing empty state on initial load
-    const [hasEverReceivedData, setHasEverReceivedData] = useState(false);
-    if (data.length > 0 && !hasEverReceivedData) {
-      // Adjusting state while rendering (React's documented pattern) instead of a ref.
-      setHasEverReceivedData(true);
-    }
+    const queryEndMs = rangeEnd ? new Date(rangeEnd).getTime() || 0 : 0;
+    const rangeEndMs = queryEndMs && nowMs ? Math.min(queryEndMs, nowMs) : queryEndMs || nowMs;
 
     const selectorOptions = useMemo(() => {
       const allOptions: { value: TimeRange; label: string }[] = [
@@ -226,9 +224,8 @@ export const TrafficTrendChart = React.memo(
     }, [data, granularity, mode, bucketSeconds, rangeEndMs]);
 
 
-    // Loading skeleton - show when loading or on initial load with no data yet
-    // This prevents flickering from empty state to skeleton on first load
-    if ((isLoading && chartData.length === 0) || (chartData.length === 0 && !hasEverReceivedData)) {
+    // A completed empty/failed request must never stay in the loading state.
+    if (isLoading && data.length === 0 && !errorKind) {
       return (
         <Card className="h-full">
           <CardHeader className="pb-2">
@@ -262,9 +259,7 @@ export const TrafficTrendChart = React.memo(
       );
     }
 
-    // If no data and we've previously received data, show empty state
-    // Otherwise (initial load with no data), keep showing skeleton to avoid flickering
-    if (!isLoading && chartData.length === 0 && hasEverReceivedData) {
+    if (errorKind || (!isLoading && data.length === 0)) {
       return (
         <Card className="h-full">
           <CardHeader className="pb-2">
@@ -289,11 +284,18 @@ export const TrafficTrendChart = React.memo(
             <div className="h-[200px] rounded-xl border border-dashed border-border/60 bg-card/20 flex flex-col items-center justify-center text-center px-4">
               <Activity className="w-5 h-5 text-muted-foreground mb-2" />
               <p className="text-sm font-medium text-muted-foreground">
-                {t("noData")}
+                {errorKind ? t("loadError") : t("noData")}
               </p>
-              <p className="text-xs text-muted-foreground/80 mt-1">
-                {emptyHint || t("noDataHint")}
+              <p role={errorKind ? "alert" : "status"} className="text-xs text-muted-foreground/80 mt-1">
+                {errorKind
+                  ? t(errorKind === "precision" ? "precisionHint" : "loadErrorHint")
+                  : emptyHint || t("noDataHint")}
               </p>
+              {errorKind && onRetry && (
+                <Button variant="outline" size="sm" className="mt-3" onClick={onRetry} disabled={isLoading}>
+                  {t("retry")}
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -421,8 +423,7 @@ export const TrafficTrendChart = React.memo(
             {chartData.length === 0 ? (
               <div className="absolute inset-x-0 top-0 bottom-6 flex items-center justify-center text-muted-foreground">
                 <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-background/90 px-3 py-1.5 shadow-sm">
-                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                  <span className="text-xs font-medium">{t("loading")}</span>
+                  <span className="text-xs font-medium">{t("noCompleteBuckets")}</span>
                 </div>
               </div>
             ) : (
@@ -534,7 +535,11 @@ export const TrafficTrendChart = React.memo(
       prev.timeRange === next.timeRange &&
       JSON.stringify(prev.timeRangeOptions) ===
         JSON.stringify(next.timeRangeOptions) &&
-      prev.isLoading === next.isLoading
+      prev.isLoading === next.isLoading &&
+      prev.errorKind === next.errorKind &&
+      prev.onRetry === next.onRetry &&
+      prev.emptyHint === next.emptyHint &&
+      prev.onTimeRangeChange === next.onTimeRangeChange
     );
   },
 );
