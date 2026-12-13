@@ -7,12 +7,11 @@ description: Data-layer invariants for the collector — SQLite patterns, transa
 
 ## Invariants (breaking any of these has bitten us before)
 
-1. **One write path.** All traffic stats go through `batchUpdateTrafficStats` (`database/repositories/traffic-writer.repository.ts`); the whole flush is a single outer transaction (inner `db.transaction()` calls degrade to savepoints). Never commit table groups independently — a mid-flush failure plus buffer retry double-counts.
-2. **Rule name = policy group.** For multi-hop chains the aggregation key is the last chain hop (the user's policy group), produced only by `buildRuleName` (`shared/utils/rule-name.ts`). Rule type + payload (`RuleSet(foo)`) is the key only for single-hop DIRECT/REJECT chains. The web flow graph and gateway-rule matching depend on this.
-3. **Delimiter-aware CSV dedup.** Comma-list columns dedupe with `INSTR(',' || col || ',', ',' || @v || ',')` — bare `INSTR` substring-matches (`a.com` inside `aa.com`) and silently drops values. Lists are capped at `LENGTH > 4000`.
-4. **UTC time keys.** Minute `YYYY-MM-DDTHH:MM:00`, hour `YYYY-MM-DDTHH:00:00`, via `toMinuteKey`/`toHourKey` (`base.repository.ts`). No local-time truncation.
-5. **backendId isolation everywhere.** Every stats table, query, and cache key is scoped by `backend_id`. `PRAGMA foreign_keys` is OFF — deleting a backend relies on the explicit table list in `deleteBackendData`; new tables must be added there.
-6. **Range routing.** Range queries route by span in `resolveFactTable` (`base.repository.ts`): ≤6h → `minute_dim_stats`, >6h → `hourly_dim_stats`. Retention must respect this: hourly dim tables follow `hourlyStatsDays`, minute tables follow `connectionLogsDays`.
+Follow [Key Contracts](../../../AGENTS.md#key-contracts-violating-these-has-caused-real-regressions) and the [stats checklist](../add-stats-dimension/SKILL.md) for writes, rule names, CSV deduplication, UTC keys, retention and backend deletion. Scope every stats table, query and cache key by backend.
+
+- Keep table groups in the outer transaction. Nested transactions are savepoints. Independent commits double-count on retry after a partial flush.
+- Use rule type and payload only when there is no group hop (e.g. DIRECT/REJECT). Bare CSV substring checks silently drop distinct values such as `a.com` inside `aa.com`.
+- Use `resolveFactTable` for range routing. Even short ranges need hourly data if minute rows have expired.
 
 ## SQLite usage
 

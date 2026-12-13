@@ -12,6 +12,9 @@
     "build": "turbo build",
     "dev": "turbo dev",
     "lint": "turbo lint",
+    "check": "pnpm --filter @neko-master/shared build && node scripts/check.mjs",
+    "typecheck": "pnpm -r exec tsc --noEmit",
+    "test": "pnpm --filter @neko-master/collector test && go -C apps/agent test ./...",
     "check:api-routes": "node scripts/check-api-routes.mjs",
     "prepare": "husky"
   },
