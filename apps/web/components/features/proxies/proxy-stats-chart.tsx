@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { Server, Link2 } from "lucide-react";
+import type { TooltipContentProps } from "recharts";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatBytes, formatNumber, cn } from "@/lib/utils";
@@ -58,9 +59,9 @@ export function ProxyStatsChart({ data }: ProxyStatsChartProps) {
     return chartData.reduce((sum, item) => sum + item.value, 0);
   }, [chartData]);
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  const renderTooltip = ({ active, payload }: Pick<TooltipContentProps<number, string>, "active" | "payload">) => {
     if (active && payload && payload.length) {
-      const item = payload[0].payload;
+      const item: (typeof chartData)[number] = payload[0].payload;
       return (
         <div className="glass-card p-3 rounded-lg border shadow-lg">
           <p className={cn("font-medium text-sm mb-2", isWindows && "emoji-flag-font")}>{item.name}</p>
@@ -113,7 +114,7 @@ export function ProxyStatsChart({ data }: ProxyStatsChartProps) {
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={renderTooltip} />
             </PieChart>
           </ResponsiveContainer>
         </div>

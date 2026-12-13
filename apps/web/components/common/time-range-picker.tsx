@@ -190,9 +190,10 @@ export function TimeRangePicker({
   const [openFromDate, setOpenFromDate] = useState(false);
   const [openToDate, setOpenToDate] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const [selectedPreset, setSelectedPreset] = useState<PresetType>(
-    inferPresetFromRange(value),
-  );
+  const inferredPreset = inferPresetFromRange(value);
+  const selectedPreset = !showDebugShortPresets && (inferredPreset === "1m" || inferredPreset === "15m")
+    ? "custom"
+    : inferredPreset;
 
   const [fromDate, setFromDate] = useState<Date | undefined>();
   const [toDate, setToDate] = useState<Date | undefined>();
@@ -208,24 +209,19 @@ export function TimeRangePicker({
       setFromTime(toLocalTimeInputValue(start));
       setToTime(toLocalTimeInputValue(end));
     }
-    const inferredPreset = inferPresetFromRange(range);
-    const normalizedPreset =
-      !showDebugShortPresets &&
-      (inferredPreset === "1m" ||
-        inferredPreset === "15m")
-        ? "custom"
-        : inferredPreset;
-    setSelectedPreset(normalizedPreset);
   };
 
-  const syncDraftFromValue = () => syncDraftFromRange(value);
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) syncDraftFromRange(value);
+    setOpen(nextOpen);
+  };
 
-  // Keep draft synced with external value except while actively editing custom
-  // range in the opened panel.
-  useEffect(() => {
-    if (open && selectedPreset === "custom") return;
-    syncDraftFromValue();
-  }, [value, open, selectedPreset]);
+  // Follow rolling ranges while the panel is open, but preserve custom edits.
+  const [draftRange, setDraftRange] = useState(value);
+  if (value !== draftRange) {
+    setDraftRange(value);
+    if (open && selectedPreset !== "custom") syncDraftFromRange(value);
+  }
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 639px)");
@@ -257,8 +253,6 @@ export function TimeRangePicker({
 
   const applyQuickPreset = (preset: Exclude<PresetType, "custom">) => {
     const next = getPresetTimeRange(preset);
-    syncDraftFromRange(next);
-    setSelectedPreset(preset);
     onChange(next, preset);
     setOpen(false);
   };
@@ -275,21 +269,19 @@ export function TimeRangePicker({
       return;
     }
     onChange({ start: start.toISOString(), end: end.toISOString() }, "custom");
-    setSelectedPreset("custom");
     setOpen(false);
   };
 
   const resetToDefault = () => {
     const next = getPresetTimeRange("24h");
     onChange(next, "24h");
-    setSelectedPreset("24h");
     setOpen(false);
   };
 
   const [lockIcon, setLockIcon] = useState(false);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"

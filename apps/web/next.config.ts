@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { readFileSync } from "fs";
@@ -88,8 +89,8 @@ let finalConfig = withNextIntl(nextConfig);
 
 if (process.env.NODE_ENV === "production") {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const withPWA = require("@ducanh2912/next-pwa");
+    const loadPlugin = createRequire(__filename);
+    const withPWA = loadPlugin("@ducanh2912/next-pwa");
     finalConfig = withPWA({
       dest: "public",
       register: true,

@@ -385,32 +385,15 @@ export function useDashboard(): UseDashboardReturn {
 
   // Effects
 
-  // Open setup dialog automatically when no backend is configured
-  useEffect(() => {
-    // Don't open backend dialog if we need to login
-    if (showLogin) return;
-    
-    if (backendsQuery.isError) return;
-    // Strictly check if data is present to avoid "empty" state during initial loading/idle
-    if (!backendsQuery.data && !backendsQuery.isSuccess) return;
-    if (backendsQuery.isLoading || backendsQuery.isFetching) return;
-    
-    if (backends.length === 0) {
-      setIsFirstTime(true);
-      setShowBackendDialog(true);
-      return;
-    }
-    if (isFirstTime) {
-      setIsFirstTime(false);
-    }
-  }, [
-    backends.length,
-    backendsQuery.isError,
-    backendsQuery.isFetching,
-    backendsQuery.isLoading,
-    isFirstTime,
-    showLogin,
-  ]);
+  // Only react to settled query results. Keep setup open across background refetches.
+  const setupReady = !showLogin && backendsQuery.isSuccess && !backendsQuery.isFetching;
+  const [wasReady, setWasReady] = useState(false);
+  if (setupReady !== wasReady) setWasReady(setupReady);
+  if (setupReady) {
+    const needsSetup = backends.length === 0;
+    if (needsSetup !== isFirstTime) setIsFirstTime(needsSetup);
+    if (needsSetup && (!wasReady || !isFirstTime)) setShowBackendDialog(true);
+  }
 
   // Rolling presets: keep the time window moving
   useEffect(() => {

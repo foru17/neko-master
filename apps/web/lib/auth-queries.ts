@@ -41,8 +41,10 @@ export function useAuthState() {
     // Don't set initialData - let it load from server
     // If error occurs, we need to know about it
     retry: (failureCount, error) => {
-      // Don't retry on 401/403
-      if ((error as any)?.status === 401 || (error as any)?.message?.includes('401')) return false;
+      if (error && typeof error === "object" &&
+          (("status" in error && error.status === 401) || error.message?.includes("401"))) {
+        return false;
+      }
       return failureCount < 3;
     },
     // Refetch on window focus to keep auth state in sync

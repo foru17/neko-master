@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from "recharts";
 import { Globe, Link2 } from "lucide-react";
+import type { TooltipContentProps } from "recharts";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CountryFlag } from "./country-flag";
@@ -54,9 +55,9 @@ export function CountryTrafficChart({ data }: CountryTrafficChartProps) {
     return chartData.reduce((sum, item) => sum + item.value, 0);
   }, [chartData]);
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  const renderTooltip = ({ active, payload }: Pick<TooltipContentProps<number, string>, "active" | "payload">) => {
     if (active && payload && payload.length) {
-      const item = payload[0].payload;
+      const item: (typeof chartData)[number] = payload[0].payload;
       return (
         <div className="glass-card p-3 rounded-lg border shadow-lg">
           <div className="flex items-center gap-2 mb-2">
@@ -113,7 +114,7 @@ export function CountryTrafficChart({ data }: CountryTrafficChartProps) {
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={renderTooltip} />
             </PieChart>
           </ResponsiveContainer>
         </div>

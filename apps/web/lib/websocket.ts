@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import type { StatsSummary } from '@neko-master/shared';
 import type { TimeRange } from '@/lib/api';
 
@@ -113,7 +113,7 @@ type RuntimeConfig = {
 
 function getRuntimeConfig(): RuntimeConfig | undefined {
   if (typeof window === 'undefined') return undefined;
-  return (window as any).__RUNTIME_CONFIG__ as RuntimeConfig | undefined;
+  return (window as Window & { __RUNTIME_CONFIG__?: RuntimeConfig }).__RUNTIME_CONFIG__;
 }
 
 function normalizeWsUrl(rawUrl: string, runtime?: RuntimeConfig): string {
@@ -246,7 +246,13 @@ export function useStatsWebSocket(options: UseStatsWebSocketOptions = {}) {
     [summaryFields],
   );
   const summaryFieldsDependencyKey = normalizedSummaryFields?.join(',') || '';
-  const [status, setStatus] = useState<ConnectionStatus>('disconnected');
+  const initialStatus = enabled ? 'connecting' : 'disconnected';
+  const [status, setStatus] = useState<ConnectionStatus>(initialStatus);
+  const [wasEnabled, setWasEnabled] = useState(enabled);
+  if (wasEnabled !== enabled) {
+    setWasEnabled(enabled);
+    setStatus(initialStatus);
+  }
   const [lastMessage, setLastMessage] = useState<StatsSummary | null>(null);
   const [liveConnections, setLiveConnections] = useState<LiveConnection[]>([]);
   const [latency, setLatency] = useState<number | null>(null);
@@ -266,19 +272,21 @@ export function useStatsWebSocket(options: UseStatsWebSocketOptions = {}) {
   const hasSummaryFieldsFilterRef = useRef(!!normalizedSummaryFields);
   const backendIdRef = useRef(backendId);
   const rangeRef = useRef(range);
-  onMessageRef.current = options.onMessage;
-  onConnectRef.current = options.onConnect;
-  onDisconnectRef.current = options.onDisconnect;
-  onErrorRef.current = options.onError;
-  trackLastMessageRef.current = trackLastMessage;
-  summaryFieldsKeyRef.current = summaryFieldsDependencyKey;
-  hasSummaryFieldsFilterRef.current = !!normalizedSummaryFields;
-  backendIdRef.current = backendId;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    onMessageRef.current = options.onMessage;
+    onConnectRef.current = options.onConnect;
+    onDisconnectRef.current = options.onDisconnect;
+    onErrorRef.current = options.onError;
+    trackLastMessageRef.current = trackLastMessage;
+    summaryFieldsKeyRef.current = summaryFieldsDependencyKey;
+    hasSummaryFieldsFilterRef.current = !!normalizedSummaryFields;
+    backendIdRef.current = backendId;
     rangeRef.current = range;
-  }, [range]);
+  });
 
   const cleanup = useCallback(() => {
+    reconnectAttemptsRef.current = 0;
+    wsUrlIndexRef.current = 0;
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -299,14 +307,14 @@ export function useStatsWebSocket(options: UseStatsWebSocketOptions = {}) {
     }
   }, []);
 
-  const connect = useCallback(() => {
+  const openSocket = useCallback(function connect(initial = false) {
     if (
       wsRef.current?.readyState === WebSocket.OPEN ||
       wsRef.current?.readyState === WebSocket.CONNECTING
     ) return;
     if (typeof window === 'undefined') return;
 
-    setStatus('connecting');
+    if (!initial) setStatus('connecting');
 
     const wsUrls = getWsUrlCandidates();
     if (wsUrlIndexRef.current >= wsUrls.length) {
@@ -518,26 +526,16 @@ export function useStatsWebSocket(options: UseStatsWebSocketOptions = {}) {
     status,
   ]);
 
+  const connect = useCallback(() => openSocket(), [openSocket]);
   const disconnect = useCallback(() => {
-    reconnectAttemptsRef.current = 0;
-    wsUrlIndexRef.current = 0;
     cleanup();
     setStatus('disconnected');
   }, [cleanup]);
 
   useEffect(() => {
-    if (!enabled) {
-      disconnect();
-      return;
-    }
-
-    reconnectAttemptsRef.current = 0;
-    connect();
-
-    return () => {
-      disconnect();
-    };
-  }, [enabled, connect, disconnect]);
+    if (enabled) openSocket(true);
+    return cleanup;
+  }, [enabled, openSocket, cleanup]);
 
   return {
     status,

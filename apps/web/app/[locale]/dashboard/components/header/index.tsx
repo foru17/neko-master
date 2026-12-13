@@ -138,21 +138,15 @@ export function Header({
   const themeT = useTranslations("theme");
   const aboutT = useTranslations("about");
 
-  const [showProgress, setShowProgress] = React.useState(false);
+  const [showProgress, setShowProgress] = React.useState(!!isTransitioning);
+  if (isTransitioning && !showProgress) setShowProgress(true);
 
   React.useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout>;
-    if (isTransitioning) {
-      setShowProgress(true);
-    } else {
-      // Add a small delay before hiding to let the animation play out a bit
-      // and prevent it from flashing too quickly
-      timeout = setTimeout(() => {
-        setShowProgress(false);
-      }, 800);
-    }
+    if (isTransitioning || !showProgress) return;
+    // Keep the bar visible briefly after a transition finishes.
+    const timeout = setTimeout(() => setShowProgress(false), 800);
     return () => clearTimeout(timeout);
-  }, [isTransitioning]);
+  }, [isTransitioning, showProgress]);
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/40 bg-background/80 backdrop-blur-md">
