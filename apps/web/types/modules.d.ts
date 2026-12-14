@@ -19,13 +19,18 @@ declare module 'react-simple-maps' {
     children?: React.ReactNode;
   }
   
+  export interface GeographyFeature {
+    rsmKey: string;
+    properties: { name: string; ISO_A2?: string; iso_a2?: string };
+  }
+
   interface GeographiesProps {
     geography: string | object;
-    children: (props: { geographies: any[] }) => React.ReactNode;
+    children: (props: { geographies: GeographyFeature[] }) => React.ReactNode;
   }
   
   interface GeographyProps {
-    geography: any;
+    geography: GeographyFeature;
     fill?: string;
     stroke?: string;
     strokeWidth?: number;
@@ -34,9 +39,9 @@ declare module 'react-simple-maps' {
       hover?: React.CSSProperties;
       pressed?: React.CSSProperties;
     };
-    onClick?: (event: any) => void;
-    onMouseEnter?: (event: any) => void;
-    onMouseLeave?: (event: any) => void;
+    onClick?: React.MouseEventHandler<SVGPathElement>;
+    onMouseEnter?: React.MouseEventHandler<SVGPathElement>;
+    onMouseLeave?: React.MouseEventHandler<SVGPathElement>;
   }
   
   export const ComposableMap: React.FC<ComposableMapProps>;

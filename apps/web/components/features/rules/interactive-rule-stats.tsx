@@ -5,7 +5,7 @@ import { BarChart3, Link2, Waypoints } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from "recharts";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Cell as BarCell, LabelList } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Cell as BarCell, LabelList, type LabelProps } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -75,19 +75,19 @@ interface RuleDomainChartItem {
 }
 
 // Custom label renderer for bar chart
-function renderCustomBarLabel(props: any) {
+function renderCustomBarLabel(props: LabelProps) {
   const { x, y, width, value, height } = props;
   return (
     <text
-      x={x + width + 6}
-      y={y + height / 2}
+      x={Number(x) + Number(width) + 6}
+      y={Number(y) + Number(height) / 2}
       fill="currentColor"
       fontSize={11}
       dominantBaseline="central"
       textAnchor="start"
       style={{ fontVariantNumeric: "tabular-nums" }}
     >
-      {formatBytes(value, 0)}
+      {formatBytes(Number(value), 0)}
     </text>
   );
 }
@@ -139,7 +139,6 @@ export function InteractiveRuleStats({
   const rulesData = data ?? listData ?? [];
   const listLoading = !data && listQueryLoading && !listData;
   
-  const [selectedRule, setSelectedRule] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("domains");
   const [detailPageSize, setDetailPageSize] = useState<PageSize>(10);
   const [showDomainBarLabels, setShowDomainBarLabels] = useState(true);
@@ -244,6 +243,13 @@ export function InteractiveRuleStats({
     return new Set(chartData.map(item => item.rawName));
   }, [chartData]);
 
+  // Keep the fallback selected if the ranking changes on a later refresh.
+  const [selection, setSelectedRule] = useState<string | null>(null);
+  const selectedRule = selection && chartData.some((item) => item.rawName === selection)
+    ? selection
+    : chartData[0]?.rawName ?? null;
+  if (selection !== selectedRule) setSelectedRule(selectedRule);
+
   const wsDetailEnabled = autoRefresh && !!activeBackendId && !!selectedRule;
   const { status: wsDetailStatus } = useStatsWebSocket({
     backendId: activeBackendId,
@@ -289,18 +295,6 @@ export function InteractiveRuleStats({
   });
 
   const loading = !!selectedRule && (domainsLoading || ipsLoading) && ruleDomains.length === 0 && ruleIPs.length === 0;
-
-  // Default select first rule when data loads
-  useEffect(() => {
-    if (chartData.length === 0) {
-      setSelectedRule(null);
-      return;
-    }
-    const exists = !!selectedRule && chartData.some((item) => item.rawName === selectedRule);
-    if (!exists) {
-      setSelectedRule(chartData[0].rawName);
-    }
-  }, [chartData, selectedRule]);
 
   const handleRuleClick = useCallback((rule: string) => {
     if (selectedRule !== rule) {

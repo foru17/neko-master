@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -132,27 +132,29 @@ export function IPStatsTable({
   const detailIPKey = mobileDetailsOpen ? (mobileDetailIP?.ip ?? null) : expandedIP;
   const mobileDetailIPGradient = getIPGradient(mobileDetailIP?.ip ?? "0.0.0.0");
 
-  useEffect(() => {
-    // Context switch (backend/device/proxy/rule binding change): collapse.
+  // A new detail scope collapses rows without clearing the local filters.
+  const detailScope = JSON.stringify([activeBackendId, sourceIP, sourceChain, richExpand, ruleName, contextKey]);
+  const [previousScope, setPreviousScope] = useState(detailScope);
+  if (detailScope !== previousScope) {
+    setPreviousScope(detailScope);
     setExpandedIP(null);
     setMobileDetailsOpen(false);
     setMobileDetailIP(null);
-  }, [activeBackendId, sourceIP, sourceChain, richExpand, ruleName, contextKey]);
+  }
 
-  useEffect(() => {
+  const [previous, setPrevious] = useState({ contextKey, isRemoteMode, pageSize });
+  const resetFilters = previous.contextKey !== contextKey || previous.isRemoteMode !== isRemoteMode;
+  if (resetFilters || previous.pageSize !== pageSize) {
+    setPrevious({ contextKey, isRemoteMode, pageSize });
     if (!isRemoteMode) {
       setInternalPage(1);
-      setInternalSearch("");
-      setInternalSortKey("totalDownload");
-      setInternalSortOrder("desc");
+      if (resetFilters) {
+        setInternalSearch("");
+        setInternalSortKey("totalDownload");
+        setInternalSortOrder("desc");
+      }
     }
-  }, [contextKey, isRemoteMode]);
-
-  useEffect(() => {
-    if (!isRemoteMode) {
-      setInternalPage(1);
-    }
-  }, [pageSize, isRemoteMode]);
+  }
 
   const setEffectivePageSize = (size: PageSize) => {
     if (onPageSizeChange) {
@@ -285,7 +287,7 @@ export function IPStatsTable({
     }
   };
 
-  const SortIcon = ({ column }: { column: IPSortKey }) => {
+  const renderSortIcon = (column: IPSortKey) => {
     if (sortKey !== column) return <ArrowUpDown className="ml-1 h-3 w-3 text-muted-foreground" />;
     return sortOrder === "asc" ? (
       <ArrowUp className="ml-1 h-3 w-3 text-primary" />
@@ -374,7 +376,7 @@ export function IPStatsTable({
                 onClick={() => handleSort("ip")}
               >
                 {t("ip")}
-                <SortIcon column="ip" />
+                {renderSortIcon("ip")}
               </div>
               {showProxyColumn && (
                 <div className="col-span-2 flex items-center">{t("proxy")}</div>
@@ -385,21 +387,21 @@ export function IPStatsTable({
                 onClick={() => handleSort("totalDownload")}
               >
                 {t("download")}
-                <SortIcon column="totalDownload" />
+                {renderSortIcon("totalDownload")}
               </div>
               <div
                 className="col-span-1 flex items-center justify-end cursor-pointer hover:text-foreground transition-colors"
                 onClick={() => handleSort("totalUpload")}
               >
                 {t("upload")}
-                <SortIcon column="totalUpload" />
+                {renderSortIcon("totalUpload")}
               </div>
               <div
                 className="col-span-1 flex items-center justify-end cursor-pointer hover:text-foreground transition-colors"
                 onClick={() => handleSort("totalConnections")}
               >
                 {t("conn")}
-                <SortIcon column="totalConnections" />
+                {renderSortIcon("totalConnections")}
               </div>
               <div className={cn(domainCountColumnClass, "flex items-center justify-end")}>
                 {t("domainCount")}

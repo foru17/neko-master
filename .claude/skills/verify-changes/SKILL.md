@@ -5,7 +5,7 @@ description: Verify a code change in this repo before committing or opening a PR
 
 # Verify Changes
 
-Run the smallest check set that covers what you touched. All commands run from the repo root unless noted.
+Run `pnpm check` from the repo root for the full local gate. It builds shared types before checking consumers. During iteration, use the smallest set below that covers what you touched.
 
 ## By touched area
 
@@ -16,18 +16,13 @@ pnpm --filter @neko-master/collector exec tsc --noEmit
 pnpm --filter @neko-master/collector test
 ```
 
-Single test file / case (much faster while iterating):
+For a targeted run, filter by file and optionally by test name:
 
 ```bash
-pnpm --filter @neko-master/collector test -- src/modules/auth/auth.service.test.ts
-pnpm --filter @neko-master/collector test -- -t "should validate token format"
+pnpm --filter @neko-master/collector exec vitest run src/modules/auth/auth.service.test.ts -t "should accept valid mixed tokens"
 ```
 
-Lint (CI-relevant; `console.log` is forbidden in collector source — use `console.info/warn/error`):
-
-```bash
-pnpm --filter @neko-master/collector lint
-```
+Run `pnpm --filter @neko-master/collector lint`. ESLint warns on `console.log` in collector source. Use `console.info/warn/error`.
 
 ### apps/web (frontend)
 
@@ -39,18 +34,12 @@ pnpm --filter @neko-master/web lint
 For production-impacting changes (new routes, error boundaries, next.config, i18n files) also run the full build — it catches what tsc alone misses:
 
 ```bash
-pnpm --filter @neko-master/web exec next build
+pnpm --filter @neko-master/web build
 ```
 
 ### packages/shared
 
-Shared types are consumed by both apps — verify both compile:
-
-```bash
-pnpm --filter @neko-master/shared build
-pnpm --filter @neko-master/collector exec tsc --noEmit
-pnpm --filter @neko-master/web exec tsc --noEmit
-```
+Run `pnpm check` to rebuild shared types and verify both apps compile.
 
 ### apps/agent (Go probe)
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -139,27 +139,29 @@ export function DomainStatsTable({
     ? (mobileDetailDomain?.domain ?? null)
     : expandedDomain;
 
-  useEffect(() => {
-    // Context switch (backend/device/proxy/rule binding change): collapse.
+  // A new detail scope collapses rows without clearing the local filters.
+  const detailScope = JSON.stringify([activeBackendId, sourceIP, sourceChain, richExpand, ruleName, contextKey]);
+  const [previousScope, setPreviousScope] = useState(detailScope);
+  if (detailScope !== previousScope) {
+    setPreviousScope(detailScope);
     setExpandedDomain(null);
     setMobileDetailsOpen(false);
     setMobileDetailDomain(null);
-  }, [activeBackendId, sourceIP, sourceChain, richExpand, ruleName, contextKey]);
+  }
 
-  useEffect(() => {
+  const [previous, setPrevious] = useState({ contextKey, isRemoteMode, pageSize });
+  const resetFilters = previous.contextKey !== contextKey || previous.isRemoteMode !== isRemoteMode;
+  if (resetFilters || previous.pageSize !== pageSize) {
+    setPrevious({ contextKey, isRemoteMode, pageSize });
     if (!isRemoteMode) {
       setInternalPage(1);
-      setInternalSearch("");
-      setInternalSortKey("totalDownload");
-      setInternalSortOrder("desc");
+      if (resetFilters) {
+        setInternalSearch("");
+        setInternalSortKey("totalDownload");
+        setInternalSortOrder("desc");
+      }
     }
-  }, [contextKey, isRemoteMode]);
-
-  useEffect(() => {
-    if (!isRemoteMode) {
-      setInternalPage(1);
-    }
-  }, [pageSize, isRemoteMode]);
+  }
 
   const expandedDomainProxyQuery = useQuery({
     queryKey: getDomainProxyStatsQueryKey(
@@ -301,7 +303,7 @@ export function DomainStatsTable({
     }
   };
 
-  const SortIcon = ({ column }: { column: DomainSortKey }) => {
+  const renderSortIcon = (column: DomainSortKey) => {
     if (sortKey !== column) {
       return <ArrowUpDown className="ml-1 h-3 w-3 text-muted-foreground" />;
     }
@@ -414,7 +416,7 @@ export function DomainStatsTable({
                 onClick={() => handleSort("domain")}
               >
                 {t("domain")}
-                <SortIcon column="domain" />
+                {renderSortIcon("domain")}
               </div>
               {showProxyColumn && (
                 <div className="col-span-2 flex items-center">{t("proxy")}</div>
@@ -424,7 +426,7 @@ export function DomainStatsTable({
                 onClick={() => handleSort("totalDownload")}
               >
                 {t("download")}
-                <SortIcon column="totalDownload" />
+                {renderSortIcon("totalDownload")}
               </div>
               <div
                 className={cn(
@@ -434,14 +436,14 @@ export function DomainStatsTable({
                 onClick={() => handleSort("totalUpload")}
               >
                 {t("upload")}
-                <SortIcon column="totalUpload" />
+                {renderSortIcon("totalUpload")}
               </div>
               <div
                 className="col-span-1 flex items-center justify-end cursor-pointer hover:text-foreground transition-colors"
                 onClick={() => handleSort("totalConnections")}
               >
                 {t("conn")}
-                <SortIcon column="totalConnections" />
+                {renderSortIcon("totalConnections")}
               </div>
               {showLastSeenColumn && (
                 <div className="col-span-1 flex items-center justify-end">

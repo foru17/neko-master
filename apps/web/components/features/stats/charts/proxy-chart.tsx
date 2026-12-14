@@ -11,7 +11,9 @@ import {
   ResponsiveContainer,
   Cell,
   LabelList,
+  type LabelProps,
 } from "recharts";
+import type { TooltipContentProps } from "recharts";
 import { useTranslations } from "next-intl";
 import { BarChart3 } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -73,18 +75,18 @@ function withAlpha(hex: string, alpha: number): string {
 }
 
 // Custom label renderer to prevent text wrapping in SVG
-function renderCustomBarLabel(props: any) {
+function renderCustomBarLabel(props: LabelProps) {
   const { x, y, width, value, height } = props;
   return (
     <text
-      x={x + width + 5}
-      y={y + height / 2}
+      x={Number(x) + Number(width) + 5}
+      y={Number(y) + Number(height) / 2}
       fill="currentColor"
       fontSize={10}
       dominantBaseline="central"
       textAnchor="start"
       style={{ fontVariantNumeric: "tabular-nums" }}>
-      {formatBytes(value, 0)}
+      {formatBytes(Number(value), 0)}
     </text>
   );
 }
@@ -94,7 +96,7 @@ export function TopDomainsChart({ data, activeBackendId, timeRange }: TopDomains
   const commonT = useTranslations("stats");
   const [topN, setTopN] = useState<TopOption>(10);
   // Track whether this is the initial render to only animate on first load
-  const hasRenderedRef = useRef(false);
+  const [hasRendered, setHasRendered] = useState(false);
   // Track container width to hide labels on small screens
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -157,7 +159,7 @@ export function TopDomainsChart({ data, activeBackendId, timeRange }: TopDomains
 
   const chartData = useMemo(() => {
     if (!domains || domains.length === 0) return [];
-    const result = domains.map((domain: DomainStats, index: number) => ({
+    return domains.map((domain: DomainStats, index: number) => ({
       baseColor: DOMAIN_COLORS[index % DOMAIN_COLORS.length],
       name: domain.domain,
       fullDomain: domain.domain,
@@ -165,18 +167,18 @@ export function TopDomainsChart({ data, activeBackendId, timeRange }: TopDomains
       download: domain.totalDownload,
       upload: domain.totalUpload,
     }));
-    // After first data load, mark as rendered so subsequent updates skip animation
-    if (result.length > 0) {
-      setTimeout(() => {
-        hasRenderedRef.current = true;
-      }, 800);
-    }
-    return result;
   }, [domains]);
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  const hasData = chartData.length > 0;
+  useEffect(() => {
+    if (!hasData || hasRendered) return;
+    const timer = setTimeout(() => setHasRendered(true), 800);
+    return () => clearTimeout(timer);
+  }, [hasData, hasRendered]);
+
+  const renderTooltip = ({ active, payload }: Pick<TooltipContentProps<number, string>, "active" | "payload">) => {
     if (active && payload && payload.length) {
-      const item = payload[0].payload;
+      const item: (typeof chartData)[number] = payload[0].payload;
       return (
         <div className="bg-background border border-border p-3 rounded-lg shadow-lg">
           <div className="flex items-center gap-2 mb-2">
@@ -278,7 +280,7 @@ export function TopDomainsChart({ data, activeBackendId, timeRange }: TopDomains
                 interval={0}
               />
               <Tooltip
-                content={<CustomTooltip />}
+                content={renderTooltip}
                 cursor={{ fill: "rgba(128, 128, 128, 0.1)" }}
               />
               <Bar
@@ -286,7 +288,7 @@ export function TopDomainsChart({ data, activeBackendId, timeRange }: TopDomains
                 stackId="traffic"
                 radius={[0, 0, 0, 0]}
                 maxBarSize={config.barSize}
-                isAnimationActive={!hasRenderedRef.current}
+                isAnimationActive={!hasRendered}
                 animationDuration={600}>
                 {chartData.map((entry, index) => (
                   <Cell
@@ -300,7 +302,7 @@ export function TopDomainsChart({ data, activeBackendId, timeRange }: TopDomains
                 stackId="traffic"
                 radius={[0, 4, 4, 0]}
                 maxBarSize={config.barSize}
-                isAnimationActive={!hasRenderedRef.current}
+                isAnimationActive={!hasRendered}
                 animationDuration={600}>
                 {chartData.map((entry, index) => (
                   <Cell

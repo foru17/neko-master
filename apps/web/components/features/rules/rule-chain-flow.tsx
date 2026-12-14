@@ -1063,20 +1063,24 @@ function UnifiedRuleChainFlowInner({
     };
   }, []);
 
+  // Keep current data visible during background refreshes of the same backend.
+  const [request, setRequest] = useState({ activeBackendId, stableRange, useHttpFallback });
+  const backendChanged = request.activeBackendId !== activeBackendId;
+  if (backendChanged || request.stableRange !== stableRange || request.useHttpFallback !== useHttpFallback) {
+    setRequest({ activeBackendId, stableRange, useHttpFallback });
+    if (backendChanged || useHttpFallback) {
+      if (backendChanged || !data) setLoading(true);
+      setError(null);
+    }
+  }
+
   // HTTP fallback only when websocket is disabled or not connected.
   useEffect(() => {
-    if (!useHttpFallback) {
-      return;
-    }
+    if (!useHttpFallback) return;
 
     let cancelled = false;
     const requestId = ++requestIdRef.current;
-    const backendChanged = prevBackendRef.current !== activeBackendId;
-    const shouldShowLoading = !hasLoadedRef.current || backendChanged;
-    if (shouldShowLoading) {
-      setLoading(true);
-    }
-    setError(null);
+    const shouldShowLoading = !hasLoadedRef.current || prevBackendRef.current !== activeBackendId;
 
     async function loadFlows() {
       try {
@@ -1102,17 +1106,6 @@ function UnifiedRuleChainFlowInner({
       cancelled = true;
     };
   }, [activeBackendId, stableRange, useHttpFallback, commitChainFlowData, retryNonce]);
-
-  useEffect(() => {
-    if (!wsEnabled) {
-      return;
-    }
-    const backendChanged = prevBackendRef.current !== activeBackendId;
-    if (backendChanged) {
-      setLoading(true);
-      setError(null);
-    }
-  }, [activeBackendId, wsEnabled]);
 
   // Use React Query to fetch active chain info with caching
   const { data: gatewayProviders } = useGatewayProviders({ 

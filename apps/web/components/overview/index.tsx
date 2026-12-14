@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef, useTransition } from "react";
+import { useState, useCallback, useMemo, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { TopDomainsSimple } from "./top-domains-simple";
@@ -119,9 +119,10 @@ export function OverviewTab({
   const [countrySort, setCountrySort] = useState<"traffic" | "connections">("traffic");
 
   // Traffic trend state
-  const [trendGranularity, setTrendGranularity] = useState<TrendGranularity>("minute");
-  const [trendTimeRange, setTrendTimeRange] = useState<TrendTimeRange>("24h");
-  const [forceMinuteGranularity, setForceMinuteGranularity] = useState(false);
+  // Rolling presets advance from the initial window. A paused range stays fixed.
+  const [openedAt] = useState(Date.now);
+  const [selectedRange, setTrendTimeRange] = useState<TrendTimeRange>("24h");
+  const [sparseWindow, setSparseWindow] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   const parsedRange = useMemo(() => {
@@ -138,10 +139,7 @@ export function OverviewTab({
     [parsedRange.end, parsedRange.start],
   );
 
-  const isLatestWindow = useMemo(
-    () => parsedRange.end.getTime() >= Date.now() - REALTIME_END_TOLERANCE_MS,
-    [parsedRange.end],
-  );
+  const isLatestWindow = parsedRange.end.getTime() >= openedAt - REALTIME_END_TOLERANCE_MS;
 
   const canUseTrendSelector = useMemo(
     () =>
@@ -157,12 +155,14 @@ export function OverviewTab({
     [canUseTrendSelector, globalDurationMs, timePreset],
   );
 
-  useEffect(() => {
-    if (!canUseTrendSelector) return;
-    if (trendTimeOptions.includes(trendTimeRange)) return;
-    const fallback = trendTimeOptions[trendTimeOptions.length - 1] ?? "30m";
-    setTrendTimeRange(fallback);
-  }, [canUseTrendSelector, trendTimeOptions, trendTimeRange]);
+  const trendTimeRange = canUseTrendSelector && !trendTimeOptions.includes(selectedRange)
+    ? trendTimeOptions[trendTimeOptions.length - 1] ?? "30m"
+    : selectedRange;
+  if (selectedRange !== trendTimeRange) setTrendTimeRange(trendTimeRange);
+
+  const windowKey = JSON.stringify([activeBackendId, timeRange.start, timeRange.end, trendTimeRange]);
+  const forceMinuteGranularity = sparseWindow === windowKey;
+  if (sparseWindow !== null && !forceMinuteGranularity) setSparseWindow(null);
 
   const trendQuery = useMemo(() => {
     const queryEnd = parsedRange.end;
@@ -195,7 +195,6 @@ export function OverviewTab({
     const bucketMinutes = granularity === "day" ? 24 * 60 : getMinuteBucket(durationMs);
     const tzOffsetMinutes = granularity === "day" ? -new Date().getTimezoneOffset() : undefined;
     const minutes = Math.max(1, Math.ceil(durationMs / 60000));
-    const realtime = queryEnd.getTime() >= Date.now() - REALTIME_END_TOLERANCE_MS;
 
     return {
       start: queryStart.toISOString(),
@@ -205,12 +204,11 @@ export function OverviewTab({
       bucketMinutes,
       tzOffsetMinutes,
       granularity,
-      realtime,
     };
   }, [parsedRange.end, parsedRange.start, canUseTrendSelector, trendTimeRange, forceMinuteGranularity]);
 
 
-  const wsTrendEnabled = autoRefresh && !!activeBackendId && canUseTrendSelector && trendQuery.realtime;
+  const wsTrendEnabled = autoRefresh && !!activeBackendId && canUseTrendSelector;
   const { status: wsTrendStatus } = useStatsWebSocket({
     backendId: activeBackendId,
     range: { start: trendQuery.start, end: trendQuery.end },
@@ -239,7 +237,7 @@ export function OverviewTab({
   const wsTrendConnected = wsTrendStatus === "connected";
 
   // Use the new hook for data fetching
-  const { data: trendData, isLoading: trendLoading, isFetching: trendFetching } = useTrafficTrend({
+  const { data: trendData, isLoading: trendLoading, isFetching: trendFetching, isPlaceholderData } = useTrafficTrend({
     activeBackendId,
     minutes: trendQuery.minutes,
     bucketMinutes: trendQuery.bucketMinutes,
@@ -249,44 +247,21 @@ export function OverviewTab({
     refetchInterval: wsTrendEnabled && wsTrendConnected ? 90000 : false,
   });
 
-  // Sync trend granularity state
-  useEffect(() => {
-    setTrendGranularity(trendQuery.granularity);
-  }, [trendQuery.granularity]);
-
-  // Sparse data detection logic
-  useEffect(() => {
-    if (!trendData || trendLoading) return;
-    
-    // Only check if we are in "day" granularity and not already forced
-    if (trendQuery.granularity === "day" && !forceMinuteGranularity && trendData.length > 0) {
-      const spanMs = getTrendDataSpanMs(trendData);
-      const shouldFallbackToMinute = trendData.length <= 2 && spanMs <= ONE_DAY_MS;
-      
-      if (shouldFallbackToMinute) {
-        setForceMinuteGranularity(true);
-      }
-    } else if (trendQuery.granularity === "minute" && forceMinuteGranularity) {
-      // Reset force if we moved naturally to minute or conditions changed? 
-      // For now, reset if the natural granularity becomes minute
-      const durationMs = Math.max(60 * 1000, new Date(trendQuery.end).getTime() - new Date(trendQuery.start).getTime());
-       if (durationMs <= ONE_DAY_MS) {
-           setForceMinuteGranularity(false);
-       }
-    }
-  }, [trendData, trendQuery.granularity, trendLoading, forceMinuteGranularity, trendQuery.start, trendQuery.end]);
-  
-  // Reset force state when backend or time range changes drastically
-  useEffect(() => {
-     setForceMinuteGranularity(false);
-  }, [activeBackendId, timeRange, trendTimeRange]);
+  // Keep the minute fallback for this window only. Previous query data belongs
+  // to another window and cannot establish that the new daily series is sparse.
+  if (
+    trendQuery.granularity === "day" && !isPlaceholderData &&
+    trendData && trendData.length > 0 && trendData.length <= 2 &&
+    getTrendDataSpanMs(trendData) <= ONE_DAY_MS
+  ) {
+    setSparseWindow(windowKey);
+  }
 
   // Handle time range change with transition
   const handleTimeRangeChange = (range: TrendTimeRange) => {
     if (range === trendTimeRange) return;
     startTransition(() => {
       setTrendTimeRange(range);
-      setForceMinuteGranularity(false); 
     });
   };
 
@@ -295,7 +270,7 @@ export function OverviewTab({
       {/* Traffic Trend Chart - Full width */}
       <TrafficTrendChart 
         data={trendData || []}
-        granularity={trendGranularity}
+        granularity={trendQuery.granularity}
         bucketMinutes={trendQuery.bucketMinutes}
         rangeEnd={trendQuery.end}
         timeRange={canUseTrendSelector ? trendTimeRange : undefined}

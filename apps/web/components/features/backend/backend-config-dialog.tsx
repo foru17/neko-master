@@ -640,6 +640,12 @@ function buildAgentQuickAddCommand(info: AgentBootstrapInfo, showToken = true): 
   return lines.join("\n");
 }
 
+function getErrorMessage(error: unknown): string | undefined {
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return error.message;
+  }
+}
+
 export function BackendConfigDialog({
   open,
   onOpenChange,
@@ -651,7 +657,7 @@ export function BackendConfigDialog({
   const commonT = useTranslations("common");
 
   const [backends, setBackends] = useState<Backend[]>([]);
-  const [backendsLoading, setBackendsLoading] = useState(false);
+  const [backendsLoading, setBackendsLoading] = useState(open);
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [testingId, setTestingId] = useState<number | null>(null);
@@ -748,36 +754,18 @@ export function BackendConfigDialog({
     getInitialFormState(),
   );
 
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [autoOpenedAddDialog, setAutoOpenedAddDialog] = useState(false);
+  const [addFormOpen, setShowAddForm] = useState<boolean | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setBackendsLoading(open);
+    if (!open) setShowAddForm(null);
+  }
+  // A manual close overrides first-time setup until the dialog reopens.
+  const showAddForm = addFormOpen ?? (isFirstTime && !backendsLoading && backends.length === 0);
 
-  useEffect(() => {
-    if (open) {
-      loadBackends();
-      loadDbStats();
-      loadRetentionConfig();
-      loadGeoLookupConfig();
-    }
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !isFirstTime || backendsLoading || autoOpenedAddDialog) return;
-    if (backends.length === 0) {
-      setShowAddForm(true);
-      setAutoOpenedAddDialog(true);
-    }
-  }, [open, isFirstTime, backendsLoading, backends.length, autoOpenedAddDialog]);
-
-  useEffect(() => {
-    if (!open) {
-      setAutoOpenedAddDialog(false);
-    }
-  }, [open]);
-
-  const loadBackends = async (silent = false) => {
-    if (!silent) setBackendsLoading(true);
-    try {
-      const data = await api.getBackends();
+  const fetchBackends = () =>
+    api.getBackends().then((data) => {
       // Parse URL for display/form rendering
       const parsedData: Backend[] = data.map((b) => {
         const parsed = parseBackendUrl(b.url);
@@ -795,44 +783,39 @@ export function BackendConfigDialog({
         };
       });
       setBackends(parsedData);
-    } catch (error) {
+    }).catch((error: unknown) => {
       console.error("Failed to load backends:", error);
-    } finally {
-      if (!silent) setBackendsLoading(false);
-    }
+    });
+
+  const loadBackends = async (silent = false) => {
+    if (!silent) setBackendsLoading(true);
+    await fetchBackends();
+    if (!silent) setBackendsLoading(false);
   };
 
-  const loadDbStats = async () => {
-    try {
-      const stats = await api.getDbStats();
+  const loadDbStats = () =>
+    api.getDbStats().then((stats) => {
       setDbStats({
         size: stats.size,
         sqliteSize: stats.sqliteSize ?? stats.size,
         clickhouseSize: stats.clickhouseSize ?? 0,
         totalConnectionsCount: stats.totalConnectionsCount,
       });
-    } catch (error) {
+    }).catch((error: unknown) => {
       console.error("Failed to load DB stats:", error);
-    }
-  };
+    });
 
-  const loadRetentionConfig = async () => {
-    try {
-      const config = await api.getRetentionConfig();
-      setRetentionConfig(config);
-    } catch (error) {
+  useEffect(() => {
+    if (!open) return;
+    fetchBackends().then(() => setBackendsLoading(false));
+    loadDbStats();
+    api.getRetentionConfig().then(setRetentionConfig).catch((error: unknown) => {
       console.error("Failed to load retention config:", error);
-    }
-  };
-
-  const loadGeoLookupConfig = async () => {
-    try {
-      const config = await api.getGeoLookupConfig();
-      setGeoLookupConfig(config);
-    } catch (error) {
+    });
+    api.getGeoLookupConfig().then(setGeoLookupConfig).catch((error: unknown) => {
       console.error("Failed to load geo lookup config:", error);
-    }
-  };
+    });
+  }, [open]);
 
   const handleUpdateGeoLookupConfig = async (
     updates: {
@@ -845,8 +828,8 @@ export function BackendConfigDialog({
       const result = await api.updateGeoLookupConfig(updates);
       setGeoLookupConfig(result.config);
       toast.success(t("geoLookupUpdated"));
-    } catch (error: any) {
-      toast.error(error.message || t("geoLookupUpdateFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("geoLookupUpdateFailed"));
     } finally {
       setUpdatingGeoLookup(false);
     }
@@ -880,8 +863,8 @@ export function BackendConfigDialog({
       await api.updateRetentionConfig(newConfig);
       setRetentionConfig(newConfig);
       toast.success(t("retentionUpdated"));
-    } catch (error: any) {
-      toast.error(error.message || t("retentionUpdateFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("retentionUpdateFailed"));
     } finally {
       setUpdatingRetention(false);
     }
@@ -910,8 +893,8 @@ export function BackendConfigDialog({
       await api.updateRetentionConfig(newConfig);
       setRetentionConfig(newConfig);
       toast.success(t("retentionUpdated"));
-    } catch (error: any) {
-      toast.error(error.message || t("retentionUpdateFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("retentionUpdateFailed"));
     } finally {
       setUpdatingRetention(false);
     }
@@ -930,8 +913,8 @@ export function BackendConfigDialog({
       await api.updateRetentionConfig(newConfig);
       setRetentionConfig(newConfig);
       toast.success(t("retentionUpdated"));
-    } catch (error: any) {
-      toast.error(error.message || t("retentionUpdateFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("retentionUpdateFailed"));
     } finally {
       setUpdatingRetention(false);
     }
@@ -988,8 +971,8 @@ export function BackendConfigDialog({
           await onConfigComplete();
           onOpenChange(false);
         }
-      } catch (error: any) {
-        setErrorMessage(error.message || "Failed to create backend");
+      } catch (error: unknown) {
+        setErrorMessage(getErrorMessage(error) || "Failed to create backend");
         setErrorDialogOpen(true);
       } finally {
         setLoading(false);
@@ -1017,9 +1000,9 @@ export function BackendConfigDialog({
         setVerifyPhase("error");
         setVerifyMessage(testResult.message || t("testFailed"));
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       setVerifyPhase("error");
-      setVerifyMessage(error.message || t("testFailed"));
+      setVerifyMessage(getErrorMessage(error) || t("testFailed"));
     }
   };
 
@@ -1053,10 +1036,10 @@ export function BackendConfigDialog({
           await onConfigComplete();
           onOpenChange(false);
         }
-      } catch (error: any) {
+      } catch (error: unknown) {
         setShowVerifyAnimation(false);
         setPendingBackend(null);
-        setErrorMessage(error.message || "Failed to create backend");
+        setErrorMessage(getErrorMessage(error) || "Failed to create backend");
         setErrorDialogOpen(true);
       }
     } else {
@@ -1109,8 +1092,8 @@ export function BackendConfigDialog({
       setEditFormData(getInitialFormState());
       await loadBackends();
       await onBackendChange?.();
-    } catch (error: any) {
-      setErrorMessage(error.message || "Failed to update backend");
+    } catch (error: unknown) {
+      setErrorMessage(getErrorMessage(error) || "Failed to update backend");
       setErrorDialogOpen(true);
     } finally {
       setLoading(false);
@@ -1134,8 +1117,8 @@ export function BackendConfigDialog({
       await onBackendChange?.();
       setDeleteDialogOpen(false);
       setDeleteBackendId(null);
-    } catch (error: any) {
-      setErrorMessage(error.message || "Failed to delete backend");
+    } catch (error: unknown) {
+      setErrorMessage(getErrorMessage(error) || "Failed to delete backend");
       setErrorDialogOpen(true);
     } finally {
       setLoading(false);
@@ -1152,8 +1135,8 @@ export function BackendConfigDialog({
       await onBackendChange?.();
       // Show toast notification
       toast.success(t("switchSuccess"));
-    } catch (error: any) {
-      toast.error(error.message || t("switchFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("switchFailed"));
     }
   };
 
@@ -1163,8 +1146,8 @@ export function BackendConfigDialog({
       await api.setBackendListening(id, listening);
       await loadBackends(true);
       await onBackendChange?.();
-    } catch (error: any) {
-      setErrorMessage(error.message || "Failed to update listening state");
+    } catch (error: unknown) {
+      setErrorMessage(getErrorMessage(error) || "Failed to update listening state");
       setErrorDialogOpen(true);
     }
   };
@@ -1186,9 +1169,9 @@ export function BackendConfigDialog({
       await onBackendChange?.();
       setClearBackendDataDialogOpen(false);
       setClearDataBackendId(null);
-    } catch (error: any) {
+    } catch (error: unknown) {
       setErrorMessage(
-        error.message ||
+        getErrorMessage(error) ||
           t("clearBackendDataError") ||
           "Failed to clear backend data",
       );
@@ -1218,8 +1201,8 @@ export function BackendConfigDialog({
       }
       await loadBackends();
       await onBackendChange?.();
-    } catch (error: any) {
-      toast.error(error.message || "Test failed");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || "Test failed");
     } finally {
       setTestingId(null);
     }
@@ -1240,8 +1223,8 @@ export function BackendConfigDialog({
       await onBackendChange?.();
       setClearLogsDialogOpen(false);
       toast.success(t("logsCleared"));
-    } catch (error: any) {
-      setErrorMessage(error.message || "Failed to clear logs");
+    } catch (error: unknown) {
+      setErrorMessage(getErrorMessage(error) || "Failed to clear logs");
       setErrorDialogOpen(true);
     } finally {
       setClearingLogs(false);
@@ -1349,8 +1332,8 @@ export function BackendConfigDialog({
       // Invalidate auth state cache to trigger refetch
       queryClient.invalidateQueries({ queryKey: authKeys.state() });
       toast.success(t("auth.enabledSuccess"));
-    } catch (error: any) {
-      toast.error(error.message || t("auth.enableFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("auth.enableFailed"));
     } finally {
       setAuthLoading(false);
     }
@@ -1371,8 +1354,8 @@ export function BackendConfigDialog({
       // Invalidate auth state cache to trigger refetch
       queryClient.invalidateQueries({ queryKey: authKeys.state() });
       toast.success(t("auth.disabledSuccess"));
-    } catch (error: any) {
-      toast.error(error.message || t("auth.disableFailed"));
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error) || t("auth.disableFailed"));
     } finally {
       setAuthLoading(false);
     }
@@ -1398,8 +1381,8 @@ export function BackendConfigDialog({
         } else {
             throw new Error(res.message || commonT("error"));
         }
-    } catch (error: any) {
-        setErrorMessage(error.message || t("auth.updateTokenFailed"));
+    } catch (error: unknown) {
+        setErrorMessage(getErrorMessage(error) || t("auth.updateTokenFailed"));
         setErrorDialogOpen(true);
     } finally {
         setAuthLoading(false);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getFaviconUrl, useSettings, type FaviconProvider } from "@/lib/settings";
@@ -48,23 +48,22 @@ function cleanDomain(domain: string): string {
     .split("/")[0];
 }
 
-export function Favicon({ domain, size = "md", className }: FaviconProps) {
+export function Favicon(props: FaviconProps) {
+  const { settings } = useSettings();
+  const provider = settings.faviconProvider;
+  return <FaviconImage key={`${provider}:${props.domain}`} {...props} provider={provider} />;
+}
+
+function FaviconImage({ domain, size = "md", className, provider }: FaviconProps & { provider: FaviconProvider }) {
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
-  const { settings } = useSettings();
 
   const cleanedDomain = cleanDomain(domain);
   const gradient = getGradient(cleanedDomain);
 
-  const faviconUrl = getFaviconUrl(cleanedDomain, settings.faviconProvider);
+  const faviconUrl = getFaviconUrl(cleanedDomain, provider);
 
-  // Reset error state when provider changes
-  useEffect(() => {
-    setError(false);
-    setLoading(true);
-  }, [settings.faviconProvider, domain]);
-
-  if (settings.faviconProvider === "off" || error || !cleanedDomain) {
+  if (provider === "off" || error || !cleanedDomain) {
     return (
       <div
         className={cn(

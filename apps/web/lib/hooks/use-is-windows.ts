@@ -1,14 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useHydrated } from "./use-hydrated";
 
 export function useIsWindows(): boolean {
-  const [isWindows, setIsWindows] = useState(false);
-
-  useEffect(() => {
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    setIsWindows(userAgent.includes("windows"));
-  }, []);
-
-  return isWindows;
+  return useHydrated() && window.navigator.userAgent.toLowerCase().includes("windows");
 }

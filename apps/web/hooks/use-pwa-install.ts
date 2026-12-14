@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -10,19 +11,15 @@ interface BeforeInstallPromptEvent extends Event {
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [installed, setIsInstalled] = useState(false);
+  const standalone = useHydrated() && (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    ("standalone" in navigator && navigator.standalone === true)
+  );
+  const isInstalled = standalone || installed;
 
   useEffect(() => {
-    // Check if already installed (standalone mode)
-    const isStandalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone ===
-        true;
-
-    if (isStandalone) {
-      setIsInstalled(true);
-      return;
-    }
+    if (isInstalled) return;
 
     const handler = (e: Event) => {
       e.preventDefault();
@@ -52,7 +49,7 @@ export function usePWAInstall() {
       window.removeEventListener("appinstalled", installedHandler);
       mq.removeEventListener("change", mqHandler);
     };
-  }, []);
+  }, [isInstalled]);
 
   const promptInstall = useCallback(async () => {
     if (!deferredPrompt) return false;

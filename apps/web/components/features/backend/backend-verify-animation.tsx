@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Check, X, Shield, Server, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,15 +22,8 @@ export function BackendVerifyAnimation({
   backendName,
   message,
 }: BackendVerifyAnimationProps) {
-  const [displayPhase, setDisplayPhase] = useState<VerifyPhase>("pending");
-
   useEffect(() => {
-    if (!show) {
-      setDisplayPhase("pending");
-      return;
-    }
-
-    setDisplayPhase(phase);
+    if (!show) return;
 
     // Auto-complete after showing result
     if (phase === "success" || phase === "error") {
@@ -43,9 +36,9 @@ export function BackendVerifyAnimation({
 
   if (!show) return null;
 
-  const isPending = displayPhase === "pending";
-  const isSuccess = displayPhase === "success";
-  const isError = displayPhase === "error";
+  const isPending = phase === "pending";
+  const isSuccess = phase === "success";
+  const isError = phase === "error";
 
   return (
     <AnimatePresence>
@@ -186,7 +179,7 @@ export function BackendVerifyAnimation({
           <div className="text-center space-y-2">
             <motion.h3
               className="text-lg font-semibold"
-              key={displayPhase}
+              key={phase}
               initial={{ opacity: 0, y: 5 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2 }}

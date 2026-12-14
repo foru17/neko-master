@@ -5,6 +5,7 @@ import {
   ComposableMap,
   Geographies,
   Geography,
+  type GeographyFeature,
   ZoomableGroup,
 } from "react-simple-maps";
 import { scaleLinear } from "d3-scale";
@@ -108,12 +109,12 @@ export function WorldTrafficMap({ data }: WorldTrafficMapProps) {
   }, [data]);
 
   // Get color for a geography
-  const getFillColor = (geo: any) => {
+  const getFillColor = (geo: GeographyFeature) => {
     const geoName = geo.properties.name;
     const isoCode = geo.properties.ISO_A2 || geo.properties.iso_a2;
 
     // Try to find country by ISO code first, then by name
-    let countryData = countryMap.get(isoCode);
+    let countryData = isoCode ? countryMap.get(isoCode) : undefined;
     if (!countryData) {
       countryData = countryMap.get(geoName);
     }
@@ -132,17 +133,17 @@ export function WorldTrafficMap({ data }: WorldTrafficMapProps) {
   };
 
   // Handle mouse enter
-  const handleMouseEnter = (geo: any, event: any) => {
+  const handleMouseEnter = (geo: GeographyFeature, event: React.MouseEvent<SVGPathElement>) => {
     const geoName = geo.properties.name;
     const isoCode = geo.properties.ISO_A2 || geo.properties.iso_a2;
 
-    let countryData = countryMap.get(isoCode);
+    let countryData = isoCode ? countryMap.get(isoCode) : undefined;
     if (!countryData) {
       countryData = countryMap.get(geoName);
     }
 
     if (countryData && countryData.country !== "LOCAL") {
-      const rect = event.target.getBoundingClientRect();
+      const rect = event.currentTarget.getBoundingClientRect();
       setTooltipData({
         country: countryName(countryData.country),
         traffic: countryData.totalDownload + countryData.totalUpload,

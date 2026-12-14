@@ -45,48 +45,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
 
-  // Check auth state from server
-  const checkAuth = useCallback(async () => {
-    try {
-      const response = await fetch("/api/auth/state");
-      
-      // If we can't reach the server, assume no auth required/error
-      // But actually if we are authorized, we should be able to reach it.
-      // Wait, /api/auth/state is public.
-      
-      if (!response.ok) {
+  // Update the provider only from request callbacks, including the initial check.
+  const checkAuth = useCallback(() => {
+    return fetch("/api/auth/state")
+      .then(async (response) => {
+        if (!response.ok) {
+          setAuthState({ enabled: false, hasToken: false });
+          setIsAuthenticated(true);
+          return;
+        }
+
+        const state: AuthState = await response.json();
+        setAuthState(state);
+        if (!state.enabled) {
+          setIsAuthenticated(true);
+          return;
+        }
+
+        // The protected backends endpoint verifies the session cookie.
+        const checkRes = await fetch("/api/backends");
+        setIsAuthenticated(checkRes.ok);
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to check auth state:", error);
+        // Preserve the existing fallback when the server cannot be reached.
         setAuthState({ enabled: false, hasToken: false });
         setIsAuthenticated(true);
-        return;
-      }
-
-      const state: AuthState = await response.json();
-      setAuthState(state);
-
-      if (!state.enabled) {
-        // Auth is not enabled, user is automatically authenticated
-        setIsAuthenticated(true);
-        return;
-      }
-
-      // Auth is enabled – check if we have a valid session by hitting a
-      // protected, lightweight endpoint.  `/api/backends` is a core endpoint
-      // that will always exist and is protected by the auth middleware.
-      const checkRes = await fetch("/api/backends");
-      if (checkRes.ok) {
-        setIsAuthenticated(true);
-      } else {
-        setIsAuthenticated(false);
-      }
-
-    } catch (error) {
-      console.error("Failed to check auth state:", error);
-      // On error, assume no auth required to prevent lockout
-      setAuthState({ enabled: false, hasToken: false });
-      setIsAuthenticated(true);
-    } finally {
-      setIsLoading(false);
-    }
+      })
+      .finally(() => setIsLoading(false));
   }, []);
 
   // Confirm login manually (used for delayed UI transitions)

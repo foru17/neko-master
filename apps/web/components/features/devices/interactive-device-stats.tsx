@@ -16,6 +16,7 @@ import {
   YAxis,
   Cell as BarCell,
   LabelList,
+  type LabelProps,
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -53,18 +54,18 @@ interface InteractiveDeviceStatsProps {
 }
 const DEVICE_DETAIL_WS_MIN_PUSH_MS = 3_000;
 
-function renderCustomBarLabel(props: any) {
+function renderCustomBarLabel(props: LabelProps) {
   const { x, y, width, value, height } = props;
   return (
     <text
-      x={x + width + 6}
-      y={y + height / 2}
+      x={Number(x) + Number(width) + 6}
+      y={Number(y) + Number(height) / 2}
       fill="currentColor"
       fontSize={11}
       dominantBaseline="central"
       textAnchor="start"
       style={{ fontVariantNumeric: "tabular-nums" }}>
-      {formatBytes(value, 0)}
+      {formatBytes(Number(value), 0)}
     </text>
   );
 }
@@ -82,7 +83,6 @@ export function InteractiveDeviceStats({
   const detailTimeRange = useStableTimeRange(timeRange, { roundToMinute: true });
   const queryClient = useQueryClient();
 
-  const [selectedDevice, setSelectedDevice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("domains");
   const [detailPageSize, setDetailPageSize] = useState<PageSize>(10);
   const [showDomainBarLabels, setShowDomainBarLabels] = useState(true);
@@ -122,18 +122,12 @@ export function InteractiveDeviceStats({
     [chartData],
   );
 
-  useEffect(() => {
-    if (chartData.length === 0) {
-      setSelectedDevice(null);
-      return;
-    }
-    const exists =
-      !!selectedDevice &&
-      chartData.some((item) => item.rawName === selectedDevice);
-    if (!exists) {
-      setSelectedDevice(chartData[0].rawName);
-    }
-  }, [chartData, selectedDevice]);
+  // Keep the fallback selected if the ranking changes on a later refresh.
+  const [selection, setSelectedDevice] = useState<string | null>(null);
+  const selectedDevice = selection && chartData.some((item) => item.rawName === selection)
+    ? selection
+    : chartData[0]?.rawName ?? null;
+  if (selection !== selectedDevice) setSelectedDevice(selectedDevice);
 
   const wsDetailEnabled = autoRefresh && !!activeBackendId && !!selectedDevice;
   const { status: wsDetailStatus } = useStatsWebSocket({

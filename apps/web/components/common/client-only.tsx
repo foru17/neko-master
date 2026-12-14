@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 
 interface ClientOnlyProps {
   children: ReactNode;
@@ -15,13 +16,7 @@ interface ClientOnlyProps {
  * which would otherwise cause HTML hydration mismatches.
  */
 export function ClientOnly({ children, fallback = null }: ClientOnlyProps) {
-  const [isMounted, setIsMounted] = useState(false);
-
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  if (!isMounted) {
+  if (!useHydrated()) {
     return <>{fallback}</>;
   }
 
