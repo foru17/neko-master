@@ -422,7 +422,8 @@ curl -fsSL https://raw.githubusercontent.com/foru17/neko-master/main/setup.sh | 
 | `LOG_LEVEL` | `info` | collector のログレベル: `error`、`warn`、`info`、`debug`（大文字・小文字を区別しません）。`console.error` は常に出力されます | collector のログ量を減らす、またはデバッグ出力を有効にする場合 |
 | `BACKEND_TLS_INSECURE` | 空 | `1` に設定すると、ゲートウェイ API に限り TLS 証明書の検証をスキップします（自己署名証明書を使う Surge の `http-api-tls`、mihomo の `external-controller-tls`）。起動時に警告をログに出力します | ゲートウェイが自己署名 / IP 不一致の証明書で HTTPS を使用している場合 |
 | `GEOIP_LOOKUP_PROVIDER` | `online` | IP 位置情報のソース（`online` / `local`） | デフォルトでローカル MMDB 検索を使う場合 |
-| `GEOIP_ONLINE_API_URL` | `https://api.ipinfo.es/ipinfo` | オンライン IP 位置情報 API のエンドポイント（`ipinfo.my` のレスポンススキーマと互換性が必要） | 互換エンドポイントを自前でデプロイした場合のみ |
+| `GEOIP_ONLINE_API_URL` | `https://api.ipinfo.es/ipinfo` | オンライン IP 位置情報 API のエンドポイント（`ipinfo.my` のレスポンススキーマと互換性が必要、または `https://api.ip2location.io/`） | 互換エンドポイントを自前でデプロイした場合、または IP2Location.io を使う場合のみ |
+| `GEOIP_IP2LOCATION_API_KEY` | - | IP2Location.io の API キー（任意）。`api.ip2location.io` にのみ送信されます | キーなしの場合 IP2Location.io は 1 日 1,000 回まで、無料キーでは月 50,000 回まで |
 | `FORCE_ACCESS_CONTROL_OFF` | `false` | アクセス制御を強制的に無効化（緊急時の復旧用） | トークンを紛失した場合の一時的な使用のみ |
 | `SHOWCASE_SITE_MODE` | `false` | 読み取り専用のショーケースモード（機密性の高い書き込み操作をブロック） | 公開デモサイトのみ |
 

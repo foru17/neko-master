@@ -412,7 +412,8 @@ curl -fsSL https://raw.githubusercontent.com/foru17/neko-master/main/setup.sh | 
 | `AGENT_HEARTBEAT_TIMEOUT_MS` | `90000` | Agent 超过该时长（毫秒，最小 `15000`）没有心跳/上报即显示离线（后端列表、健康检查、手动测试）。默认为 Agent 30 秒心跳间隔的 3 倍 | 网络较慢、Agent 在线状态反复跳变时 |
 | `BACKEND_TLS_INSECURE` | 空 | 设为 `1` 时仅对网关 API 跳过 TLS 证书校验（Surge `http-api-tls`、mihomo `external-controller-tls` 自签证书），启动时打印警告 | 网关走 HTTPS 且证书为自签 / 与 IP 不匹配时 |
 | `GEOIP_LOOKUP_PROVIDER` | `online` | IP 地理查询来源（`online`/`local`） | 需要默认走本地 MMDB 查询时 |
-| `GEOIP_ONLINE_API_URL` | `https://api.ipinfo.es/ipinfo` | 在线 IP 查询接口地址（需兼容 `ipinfo.my` 的响应结构） | 仅在你部署了兼容接口时设置 |
+| `GEOIP_ONLINE_API_URL` | `https://api.ipinfo.es/ipinfo` | 在线 IP 查询接口地址（需兼容 `ipinfo.my` 的响应结构，或使用 `https://api.ip2location.io/`） | 仅在你部署了兼容接口或使用 IP2Location.io 时设置 |
+| `GEOIP_IP2LOCATION_API_KEY` | - | 可选的 IP2Location.io API Key，只会发送给 `api.ip2location.io` | 不填 Key 时 IP2Location.io 每天可查询 1,000 次；免费 Key 每月 50,000 次 |
 | `FORCE_ACCESS_CONTROL_OFF` | `false` | 强制关闭访问控制（紧急恢复） | 仅忘记密码临时使用 |
 | `SHOWCASE_SITE_MODE` | `false` | 演示只读模式（禁用敏感写操作） | 仅公开演示站点 |
 

@@ -32,6 +32,18 @@ interface GeoIPApiResponse {
   reserved?: unknown;
 }
 
+// IP2Location.io answers with its own field names (country_code, city_name,
+// asn without the "AS" prefix, as) and has no continent on the free plan.
+interface Ip2LocationApiResponse {
+  country_code?: unknown;
+  country_name?: unknown;
+  city_name?: unknown;
+  asn?: unknown;
+  as?: unknown;
+}
+
+const IP2LOCATION_API_HOST = "api.ip2location.io";
+
 interface LocalMmdbReaders {
   mmdbDir: string;
   cityPath: string;
@@ -262,11 +274,18 @@ export class GeoIPService {
       const timeout = setTimeout(() => controller.abort(), 8000);
 
       try {
+        const isIp2Location = this.isIp2LocationUrl(lookupUrl);
+        const headers: Record<string, string> = {
+          Accept: "application/json",
+        };
+        const ip2locationKey = process.env.GEOIP_IP2LOCATION_API_KEY?.trim();
+        if (isIp2Location && ip2locationKey) {
+          headers.Authorization = `Bearer ${ip2locationKey}`;
+        }
+
         const response = await fetch(lookupUrl, {
           signal: controller.signal,
-          headers: {
-            Accept: "application/json",
-          },
+          headers,
         });
 
         if (!response.ok) {
@@ -275,7 +294,21 @@ export class GeoIPService {
           return null;
         }
 
-        const data = (await response.json()) as GeoIPApiResponse;
+        const json = (await response.json()) as unknown;
+        if (isIp2Location) {
+          const geo = this.fromIp2LocationResponse(json);
+          if (!geo) {
+            console.error(`[GeoIP] IP2Location.io returned no location for ${ip}`);
+            this.failedIPs.set(ip, Date.now());
+            return null;
+          }
+          this.db.saveIPGeolocation(ip, geo);
+          this.setMemoryGeoCache(ip, geo);
+          this.failedIPs.delete(ip);
+          return geo;
+        }
+
+        const data = json as GeoIPApiResponse;
         const isReserved = data.reserved === true;
 
         const geo: GeoLocation = isReserved
@@ -537,10 +570,39 @@ export class GeoIPService {
   private buildLookupUrl(baseUrl: string, ip: string): string {
     const url = new URL(baseUrl);
     url.searchParams.set("ip", ip);
+    if (url.hostname === IP2LOCATION_API_HOST) {
+      return url.toString();
+    }
     if (!url.searchParams.has("meituan")) {
       url.searchParams.set("meituan", "false");
     }
     return url.toString();
+  }
+
+  private isIp2LocationUrl(lookupUrl: string): boolean {
+    return new URL(lookupUrl).hostname === IP2LOCATION_API_HOST;
+  }
+
+  private fromIp2LocationResponse(json: unknown): GeoLocation | null {
+    if (!json || typeof json !== "object" || "error" in json) {
+      return null;
+    }
+    const data = json as Ip2LocationApiResponse;
+    const country = this.toStringValue(data.country_code, "");
+    if (!country || country === "-") {
+      return null;
+    }
+    const asn = this.toStringValue(data.asn, "");
+    return {
+      country,
+      country_name: this.toStringValue(data.country_name, "Unknown"),
+      city: this.toStringValue(data.city_name, ""),
+      asn: /^\d+$/.test(asn) ? `AS${asn}` : asn,
+      as_name: this.toStringValue(data.as, ""),
+      as_domain: "",
+      continent: "Unknown",
+      continent_name: "Unknown",
+    };
   }
 
   private pickLocalizedName(names: unknown): string {
