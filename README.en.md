@@ -422,7 +422,8 @@ The script will automatically detect and suggest available ports.
 | `LOG_LEVEL` | `info` | Collector log level: `error`, `warn`, `info`, or `debug` (case-insensitive); `console.error` is always emitted | Reduce collector log volume or enable debug output |
 | `BACKEND_TLS_INSECURE` | empty | Set to `1` to skip TLS certificate verification for gateway APIs only (Surge `http-api-tls`, mihomo `external-controller-tls` with self-signed certs). Logs a warning at startup | Gateway uses HTTPS with a self-signed / IP-mismatched certificate |
 | `GEOIP_LOOKUP_PROVIDER` | `online` | IP geolocation source (`online` / `local`) | Default to local MMDB lookup |
-| `GEOIP_ONLINE_API_URL` | `https://api.ipinfo.es/ipinfo` | Online IP geolocation API endpoint (must be compatible with `ipinfo.my` response schema) | Set only when you deploy a compatible endpoint |
+| `GEOIP_ONLINE_API_URL` | `https://api.ipinfo.es/ipinfo` | Online IP geolocation API endpoint (must be compatible with `ipinfo.my` response schema, or `https://api.ip2location.io/`) | Set only when you deploy a compatible endpoint or use IP2Location.io |
+| `GEOIP_IP2LOCATION_API_KEY` | - | Optional IP2Location.io API key, sent only to `api.ip2location.io` | Without a key IP2Location.io allows 1,000 lookups a day; a free key allows 50,000 a month |
 | `FORCE_ACCESS_CONTROL_OFF` | `false` | Force disable access control (emergency recovery) | Temporary use only when token is lost |
 | `SHOWCASE_SITE_MODE` | `false` | Read-only showcase mode (blocks sensitive write operations) | Public demo sites only |
 
