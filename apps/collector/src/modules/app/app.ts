@@ -23,6 +23,7 @@ import { BackendService, backendController } from '../backend/index.js';
 import { StatsService, statsController } from '../stats/index.js';
 import { AuthService, authController } from '../auth/index.js';
 import { configController } from '../config/index.js';
+import mcpController from '../mcp/mcp.controller.js';
 import { gatewayFetch } from '../../shared/utils/gateway-fetch.js';
 
 // Extend Fastify instance to include services
@@ -1399,6 +1400,7 @@ export async function createApp(options: AppOptions) {
   // Register controllers
   await app.register(backendController, { prefix: '/api/backends' });
   await app.register(statsController, { prefix: '/api/stats' });
+  await app.register(mcpController, { prefix: '/api/mcp' });
   await app.register(authController, { prefix: '/api/auth' });
   await app.register(configController, { prefix: '/api/db' });
 
